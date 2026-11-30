@@ -153,6 +153,17 @@ const DLNA_FEATURES = {
 };
 // Felsökning: logga video-/undertexthämtningar (kort form)
 const STREAM_LOG = true; // styrs av CFG.streamLog (Inställningar → Rularr)
+// Playback log lines ([ström] requests, [spelare] client events) are also written to /data/logs/playback.log
+// (rotated at 5 MB) so they survive restarts – that's where to look when something didn't play.
+const PLAYLOG = path.join(CFG.dataDir, 'logs', 'playback.log');
+try { fs.mkdirSync(path.dirname(PLAYLOG), { recursive: true }); } catch {}
+function playlog(line) {
+  console.log(line);
+  try {
+    if (fs.statSync(PLAYLOG).size > 5e6) fs.renameSync(PLAYLOG, PLAYLOG + '.1');
+  } catch { /* no file yet */ }
+  try { fs.appendFileSync(PLAYLOG, `${new Date().toISOString()} ${line}\n`); } catch {}
+}
 function logStream(req, s, subpath, status, ms, bytes) {
   if (!CFG.streamLog) return;
   const p = subpath.split('?')[0].replace(/^\/videos\/[0-9a-f-]+\//i, '').replace(/[0-9a-f]{32}\//i, '');
@@ -162,7 +173,7 @@ function logStream(req, s, subpath, status, ms, bytes) {
   const ua = /AppleTV|Apple TV/i.test(rawUa) ? 'AppleTV'
     : /iPhone|iPad|Macintosh/i.test(rawUa) ? 'Safari'
     : `ANNAN(${rawUa.slice(0, 60)}) ${req.socket.remoteAddress}`;
-  console.log(`[ström] ${s ? s.name : '?'} ${ua} ${req.method} ${p} ${req.headers.range ? '(' + req.headers.range + ') ' : ''}→ ${status} ${bytes != null ? Math.round(bytes / 1024) + 'kB ' : ''}${ms}ms`);
+  playlog(`[ström] ${s ? s.name : '?'} ${ua} ${req.method} ${p} ${req.headers.range ? '(' + req.headers.range + ') ' : ''}→ ${status} ${bytes != null ? Math.round(bytes / 1024) + 'kB ' : ''}${ms}ms`);
 }
 
 async function jellyfinProxy(req, res, s, subpath) {
@@ -193,16 +204,23 @@ async function jellyfinProxy(req, res, s, subpath) {
   if (req.method === 'GET' && /\/master\.m3u8$/i.test(subpath.split('?')[0])) {
     const r = await fetch(url, { headers: { Authorization: jfAuthHeader(s), 'Accept-Encoding': 'identity' } });
     let text = await r.text();
+    const appleTv = /AppleTV|Apple TV|tvOS/i.test(req.headers['user-agent'] || '');
     if (r.ok) {
       const lines = text.split('\n'); const out = []; let kept = 0;
       for (let i = 0; i < lines.length; i++) {
         if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
           if (kept++ === 0) out.push(lines[i], lines[i + 1]);
           i++; // hoppa över variantens adress
-        } else if (lines[i].startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES') && lines[i].includes('DEFAULT=YES')) {
-          // Vald undertext (Jellyfin markerar den DEFAULT=YES). Som FORCED visas den även när
-          // Apples egen undertextinställning är av – annars syns den inte via AirPlay på Apple TV.
-          out.push(lines[i].replace('FORCED=NO', 'FORCED=YES').replace('AUTOSELECT=NO', 'AUTOSELECT=YES'));
+        } else if (lines[i].startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES')) {
+          if (appleTv) {
+            // AirPlay: the Apple TV fetches this playlist itself and only shows HLS subtitles. Mark the chosen one
+            // (Jellyfin sets DEFAULT=YES on it) as FORCED so it shows even when the Apple TV's own subtitle setting is off.
+            out.push(lines[i].includes('DEFAULT=YES') ? lines[i].replace('FORCED=NO', 'FORCED=YES').replace('AUTOSELECT=NO', 'AUTOSELECT=YES') : lines[i]);
+          } else {
+            // iPhone/iPad/Mac: the player shows the chosen subtitle itself as a <track> with the whole file, which
+            // Safari handles reliably (also in iPhone fullscreen). Don't let Safari auto-enable an HLS track too.
+            out.push(lines[i].replace('DEFAULT=YES', 'DEFAULT=NO').replace('FORCED=YES', 'FORCED=NO').replace('AUTOSELECT=YES', 'AUTOSELECT=NO'));
+          }
         } else out.push(lines[i]);
       }
       text = out.join('\n');
@@ -618,7 +636,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/me') return send(res, 200, publicUser(s));
       if (p === '/api/clientlog' && req.method === 'POST') {
         const b = await readJson(req);
-        for (const e of (b.events || []).slice(0, 200)) console.log(`[spelare] ${s.name} ${String(e).slice(0, 400)}`);
+        for (const e of (b.events || []).slice(0, 200)) playlog(`[spelare] ${s.name} ${String(e).slice(0, 400)}`);
         return send(res, 200, { ok: true });
       }
       if (p.startsWith('/jf/')) return await jellyfinProxy(req, res, s, req.url.slice(3));

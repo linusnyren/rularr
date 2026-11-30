@@ -1,6 +1,6 @@
 // Rularr service worker – kör bara över HTTPS (krav från webbläsarna).
 // Skalet hämtas nätverk-först (så uppdateringar syns direkt), affischer cachas.
-const SHELL = 'rularr-shell-v4';
+const SHELL = 'rularr-shell-v5';
 const IMAGES = 'mh-img-v1';
 const SHELL_FILES = ['/', '/style.css', '/i18n.js', '/i18n-en.js', '/app.js', '/details.js', '/admin.js', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
 

@@ -1,9 +1,9 @@
 # Troubleshooting
 
-Start with the logs – Rularr logs every stream request and what the player does:
+Start with the playback log – every stream request and what the player did, kept across restarts:
 
 ```bash
-docker logs rularr --tail 200
+tail -n 200 /path/to/rularr-data/logs/playback.log     # or: docker logs rularr --tail 200
 ```
 
 `[ström]` lines are requests for playlists/segments/subtitles (with status and time). `[spelare]` lines come from the

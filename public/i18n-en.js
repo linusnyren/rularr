@@ -61,7 +61,7 @@ window.I18N_EN = {
     'Uppspelningen är byggd för Safari på iPhone, iPad och Mac – det är där Dolby Vision, Atmos och AirPlay fungerar.': 'Playback is built for Safari on iPhone, iPad and Mac – that is where Dolby Vision, Atmos and AirPlay work.',
     'Du kan fortfarande bläddra, beställa och följa nedladdningar här – eller spela på en tv.': 'You can still browse, request and follow downloads here – or play on a TV.',
     'Spela här i stället': 'Play here instead', 'Original': 'Original', 'Auto': 'Auto', 'Ljud': 'Audio', 'Undertext': 'Subtitle', 'Undertexten': 'The subtitle',
-    'undertexter inbrända': 'subtitles burned in', 'välj undertext med tv:ns fjärrkontroll om den inte syns': "choose subtitles with the TV remote if they don't show",
+    'undertexter inbrända': 'subtitles burned in', 'Undertexterna förbereds – de dyker upp om en stund': 'Preparing subtitles – they will appear in a moment', 'välj undertext med tv:ns fjärrkontroll om den inte syns': "choose subtitles with the TV remote if they don't show",
     // ---------- casting
     'Spela på': 'Play on', 'Sluta casta': 'Stop casting', 'Apple TV via Home Assistant': 'Apple TV via Home Assistant',
     'Originalfil – tv:n spelar filen direkt': 'Original file – the TV plays the file directly',

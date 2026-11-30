@@ -828,6 +828,7 @@ if (window.WebKitPlaybackTargetAvailabilityEvent) {
     // Strömmen byts INTE här – Apple TV tar över samma HLS-adress, och undertexterna
     // ligger i strömmen (HLS-spår) så de följer med av sig själva.
     if (wireless && P.ms && !P.hlsSubs && P.subIndex >= 0) toast('Undertexterna följer inte med till Apple TV för den här filen');
+    if (!wireless && P.ms) setTimeout(applySubtitleTrack, 500);   // back on the device: our <track> again
   });
 }
 // ---- vad klarar den här enheten? ----
@@ -1032,10 +1033,17 @@ async function loadStream(startSec) {
   if (P.subIndex === null) {
     P.subIndex = ms.DefaultSubtitleStreamIndex ?? -1;
     const pref = state.me.subtitlePref;
-    if (P.subIndex < 0 && pref && pref.mode === 'Always' && pref.lang) {
-      const cand = ms.MediaStreams.filter(s => s.Type === 'Subtitle' && s.Language === pref.lang);
-      const pick = cand.find(s => !IMAGE_SUBS.includes((s.Codec || '').toLowerCase()) && !s.IsForced) || cand.find(s => !s.IsForced) || cand[0];
-      if (pick) P.subIndex = pick.Index;
+    if (pref && pref.lang && pref.mode !== 'None') {
+      // The user's subtitle language (Jellyfin profile) wins. When it's missing, Jellyfin falls back to the file's
+      // default track – often Chinese or similar on scene releases. Then show nothing, except forced subtitles
+      // (they translate foreign-language parts and belong to the audio track's language).
+      const subs = ms.MediaStreams.filter(s => s.Type === 'Subtitle');
+      const cur = subs.find(s => s.Index === P.subIndex);
+      const isText = s => !IMAGE_SUBS.includes((s.Codec || '').toLowerCase());
+      const mine = subs.filter(s => s.Language === pref.lang);
+      const pick = mine.find(s => isText(s) && !s.IsForced) || mine.find(s => !s.IsForced) || null;
+      if (pref.mode === 'Always' && pick && (!cur || cur.Language !== pref.lang || cur.IsForced)) P.subIndex = pick.Index;
+      else if (cur && cur.Language !== pref.lang && !cur.IsForced) P.subIndex = -1;
     }
     const d = ms.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === P.subIndex);
     if (d && IMAGE_SUBS.includes((d.Codec || '').toLowerCase()) && d.DeliveryMethod !== 'Encode') {
@@ -1066,15 +1074,16 @@ async function loadStream(startSec) {
   const isHls = url.includes('.m3u8');
   // Safaris inbyggda HLS – krävs för Dolby Vision, Atmos och AirPlay
   diag(`laddar ${P.item.Name} start=${Math.round(startSec || 0)} metod=${P.playMethod} ${navigator.userAgent.match(/(iPhone|iPad|Macintosh)[^)]*\)/)?.[0] || ''} Version/${navigator.userAgent.match(/Version\/([\d.]+)/)?.[1] || '?'}`);
-  // #t= gör att Safari börjar hämta vid startpunkten i stället för vid 0:00
-  video.src = url + (startSec > 1 ? `#t=${startSec.toFixed(2)}` : '');
+  // #t= makes Safari start fetching at the resume point instead of 0:00. Start a little earlier (15 s) and jump to
+  // the exact point once loaded: Safari often asks for a segment or two *before* its start point, and if that's
+  // earlier than where Jellyfin started its job, Jellyfin restarts the whole remux (slow on large files).
+  const lead = startSec > 30 ? 15 : 0;
+  video.src = url + (startSec > 1 ? `#t=${(startSec - lead).toFixed(2)}` : '');
   if (startSec > 1) video.addEventListener('loadedmetadata', () => { if (Math.abs(video.currentTime - startSec) > 3) video.currentTime = startSec; }, { once: true });
   P.hlsSubs = isHls && /SubtitleMethod=Hls/.test(url);
-  if (P.hlsSubs) {
-    video.addEventListener('loadedmetadata', () => applySubtitleTrack(), { once: true });
-    // Safari lägger till HLS-undertextspåren först en stund efter start – välj om när de dyker upp
-    [800, 2500, 6000].forEach(ms => setTimeout(() => { if (P.hlsSubs && P.subIndex >= 0 && !hlsSubtitleTracks().some(t => t.mode === 'showing')) applySubtitleTrack(); }, ms));
-  }
+  // Safari adds the stream's HLS subtitle tracks a while after start (and may switch one on) – re-apply then
+  video.addEventListener('loadedmetadata', () => applySubtitleTrack(), { once: true });
+  [800, 2500, 6000].forEach(ms => setTimeout(() => { if (P.ms && !video.webkitCurrentPlaybackTargetIsWireless) applySubtitleTrack(); }, ms));
   applySubtitleTrack();
   video.play().catch(() => {});
   showPlayInfo();
@@ -1147,36 +1156,45 @@ function fillTrackMenus(ms) {
 function hlsSubtitleTracks() {
   return [...video.textTracks].filter(t => (t.kind === 'subtitles' || t.kind === 'captions') && !t._mhExternal);
 }
+// Subtitles in the player. Locally (iPhone/iPad/Mac) the chosen text subtitle is a <track> with the whole file as
+// WebVTT – Safari shows those reliably, also in iPhone fullscreen, and switching needs no reload. The HLS subtitle
+// renditions in the stream are kept off locally; they exist for AirPlay, where the Apple TV fetches the stream
+// itself and the server marks the chosen one for it. Image subtitles (PGS) are burned into the picture instead.
+function subtitleUrl(s) {
+  const msId = (P.ms && P.ms.Id) || P.item.Id;
+  return `/jf/Videos/${P.item.Id}/${msId}/Subtitles/${s.Index}/0/Stream.vtt`;
+}
 function applySubtitleTrack() {
-  if (P.hlsSubs) {
-    const s = P.ms.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === P.subIndex);
-    const tracks = hlsSubtitleTracks();
-    // spåren heter som Jellyfins DisplayTitle; annars matcha på språk i samma ordning
-    let target = s ? tracks.find(t => t.label === s.DisplayTitle) : null;
-    if (s && !target) {
-      const sameLang = P.ms.MediaStreams.filter(x => x.Type === 'Subtitle' && !IMAGE_SUBS.includes((x.Codec || '').toLowerCase()) && x.Language === s.Language);
-      const tl = tracks.filter(t => (t.language || '').startsWith((s.Language || '').slice(0, 2)) || t.language === s.Language);
-      target = tl[sameLang.indexOf(s)] || tl[0] || null;
-    }
-    P.syncingTracks = true;
-    P.subsAppliedAt = Date.now();
-    tracks.forEach(t => { t.mode = t === target ? 'showing' : 'disabled'; });
-    setTimeout(() => { P.syncingTracks = false; }, 0);
-    return;
+  const s = P.ms && P.ms.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === P.subIndex);
+  const text = s && !IMAGE_SUBS.includes((s.Codec || '').toLowerCase()) && s.DeliveryMethod !== 'Encode';
+  P.syncingTracks = true;
+  P.subsAppliedAt = Date.now();
+  // HLS tracks off locally (AirPlay uses them on the Apple TV)
+  hlsSubtitleTracks().forEach(t => { if (t.mode !== 'disabled') t.mode = 'disabled'; });
+  const cur = $('track[data-sub]', video);
+  if (cur && (!text || cur.dataset.sub !== String(s.Index))) cur.remove();
+  if (text && !$('track[data-sub]', video)) {
+    const tr = document.createElement('track');
+    tr.kind = 'subtitles';
+    tr.label = s.DisplayTitle || s.Language || 'Undertext';
+    tr.srclang = (s.Language || 'und').slice(0, 3);
+    tr.src = subtitleUrl(s);
+    tr.dataset.sub = String(s.Index);
+    tr.default = true;
+    tr.addEventListener('load', () => {
+      if (tr.track) tr.track.mode = 'showing';
+      diag(`undertext laddad: ${tr.label} (${tr.track && tr.track.cues ? tr.track.cues.length : '?'} repliker)`);
+    });
+    tr.addEventListener('error', () => diag(`undertext kunde inte laddas: ${tr.label} ${tr.src}`));
+    video.appendChild(tr);
+    if (tr.track) { tr.track._mhExternal = true; tr.track.mode = 'showing'; }
+    // embedded subtitles that haven't been prepared yet: Jellyfin reads the whole file first (can take minutes)
+    setTimeout(() => { if (tr.isConnected && tr.readyState !== 2) toast('Undertexterna förbereds – de dyker upp om en stund'); }, 5000);
+  } else if (text) {
+    const t = $('track[data-sub]', video).track;
+    if (t && t.mode !== 'showing') t.mode = 'showing';
   }
-  $$('track', video).forEach(t => t.remove());
-  const s = P.ms.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === P.subIndex);
-  if (!s || s.DeliveryMethod !== 'External' || !s.DeliveryUrl || IMAGE_SUBS.includes((s.Codec || '').toLowerCase())) return;
-  const tr = document.createElement('track');
-  tr.kind = 'subtitles';
-  tr.label = s.DisplayTitle || '';
-  tr.srclang = (s.Language || 'und').slice(0, 3);
-  tr.src = '/jf' + (s.DeliveryUrl.startsWith('/') ? '' : '/') + s.DeliveryUrl.replace(/\/Stream\.\w+(\?|$)/, '/Stream.vtt$1');
-  tr.default = true;
-  video.appendChild(tr);
-  if (tr.track) tr.track._mhExternal = true;
-  tr.addEventListener('load', () => { tr.track.mode = 'showing'; });
-  setTimeout(() => { if (tr.track) tr.track.mode = 'showing'; }, 50);
+  setTimeout(() => { P.syncingTracks = false; }, 0);
 }
 
 $('#pSubs').addEventListener('change', async e => {
@@ -1186,8 +1204,8 @@ $('#pSubs').addEventListener('change', async e => {
   // text-undertexter: byt spår direkt. Bildundertexter (PGS m.fl.) måste brännas in → ny ström.
   const isImage = s && IMAGE_SUBS.includes((s.Codec || '').toLowerCase());
   // textundertext som redan finns som spår i strömmen (eller avstängning) → byt direkt, annars ny ström
-  const hasTrack = idx === -1 || (P.hlsSubs && hlsSubtitleTracks().length) || (!P.hlsSubs && s && s.DeliveryMethod === 'External');
-  if (P.burnedSub === null && !isImage && hasTrack) { reportPlayback('/Progress'); return applySubtitleTrack(); }
+  // text subtitle or "off": swap the <track> directly – only burned-in (image) subtitles need a new stream
+  if (P.burnedSub === null && !isImage) { reportPlayback('/Progress'); return applySubtitleTrack(); }
   if (isImage) toast('Bildundertexter bränns in – bilden kodas om');
   await reloadAt(video.currentTime);
 });
@@ -1207,20 +1225,32 @@ async function reloadAt(sec) {
     await loadStream(sec);
   } catch (e) { toast('Kunde inte byta: ' + e.message, true); } finally { P.reloading = false; }
 }
-video.textTracks.addEventListener('addtrack', () => { if (P.hlsSubs && P.subIndex >= 0) setTimeout(applySubtitleTrack, 0); });
+video.textTracks.addEventListener('addtrack', () => { if (P.ms && !video.webkitCurrentPlaybackTargetIsWireless) setTimeout(applySubtitleTrack, 0); });
 let subChangeTimer;
 video.textTracks.addEventListener('change', () => {
-  if (!P.hlsSubs || P.syncingTracks || !P.ms) return;
+  if (!P.ms || P.syncingTracks) return;
   clearTimeout(subChangeTimer);
-  // vänta tills läget är stabilt; Safari och AirPlay slår av/på spår själva under start och byten
+  // The user may pick subtitles in Apple's own menu (e.g. in iPhone fullscreen) – follow that choice.
+  // Wait until things settle; Safari and AirPlay toggle tracks themselves during start and switches.
   subChangeTimer = setTimeout(() => {
-    if (P.syncingTracks || video.webkitCurrentPlaybackTargetIsWireless || Date.now() - (P.subsAppliedAt || 0) < 4000) return;
-    const on = hlsSubtitleTracks().find(t => t.mode === 'showing');
-    const s = on && P.ms.MediaStreams.find(x => x.Type === 'Subtitle' && x.DisplayTitle === on.label);
-    if (on && s) P.subIndex = s.Index;
-    else if (!on && hlsSubtitleTracks().length) P.subIndex = -1; // användaren valde "Av" i Apples meny
-    $('#pSubs').value = String(P.subIndex);
-  }, 1500);
+    if (P.syncingTracks || video.webkitCurrentPlaybackTargetIsWireless || Date.now() - (P.subsAppliedAt || 0) < 1500) return;
+    const all = [...video.textTracks].filter(t => t.kind === 'subtitles' || t.kind === 'captions');
+    const on = all.find(t => t.mode === 'showing');
+    const ours = $('track[data-sub]', video);
+    if (on && ours && on === ours.track) return;                       // our track – nothing changed
+    let idx = -1;
+    if (on) {
+      const s = P.ms.MediaStreams.find(x => x.Type === 'Subtitle' && (x.DisplayTitle === on.label || (on.language && x.Language === on.language)));
+      if (!s) return;
+      idx = s.Index;
+    }
+    if (idx === P.subIndex && on) return;
+    P.subIndex = idx;
+    $('#pSubs').value = String(idx);
+    diag(`undertext vald i Apples meny: ${idx}`);
+    applySubtitleTrack();
+    reportPlayback('/Progress');
+  }, 400);
 });
 
 function playbackBody() {

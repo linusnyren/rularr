@@ -33,7 +33,11 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
     return { id: item.Id, msid: (item.MediaSources || [])[0]?.Id || item.Id, index: subs[0].Index, key, name: item.SeriesName ? `${item.SeriesName} – ${item.Name}` : item.Name };
   }
 
-  let lastStream = 0;   // senaste videoförfrågan genom Rularr
+  let lastStream = 0;   // last video request through Rularr
+  // Background work only at night (default 01–07 local time, SUBPREP_HOURS=1-7). An extraction can't be cancelled
+  // once Jellyfin has started it and reads the whole file – during the day it would compete with someone watching.
+  const [H0, H1] = String(process.env.SUBPREP_HOURS || '1-7').split('-').map(Number);
+  const nightTime = () => { const h = new Date().getHours(); return H0 <= H1 ? h >= H0 && h < H1 : h >= H0 || h < H1; };
   async function someoneWatching() {
     // ett påbörjat uttag går inte att avbryta (Jellyfin läser klart filen) – börja bara när det varit lugnt en stund
     if (Date.now() - lastStream < 30 * 60e3) return true;
@@ -78,7 +82,7 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
       await scan();
       while (queue.length || pendingItems.length) {
         // användarens titlar först; bakgrundsarbete bara när ingen tittar
-        if (!queue.length && await someoneWatching()) { status.paused = true; await new Promise(r => setTimeout(r, 60e3)); continue; }
+        if (!queue.length && (!nightTime() || await someoneWatching())) { status.paused = true; status.night = !nightTime(); await new Promise(r => setTimeout(r, 60e3)); continue; }
         status.paused = false;
         const t = queue.shift() || pendingItems.shift();
         if (!t || (state[t.id]?.ok && state[t.id]?.key === t.key)) continue;

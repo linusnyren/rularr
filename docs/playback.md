@@ -29,12 +29,15 @@ not while starting), Rularr steps down: 1080p 20 Mbit/s → 1080p 12 → 720p 6,
 
 ## Subtitles
 
-- **Text subtitles** (SRT/ASS, embedded or external) are delivered as real HLS subtitle tracks – they show up in Apple's
-  subtitle menu and follow AirPlay. Your Jellyfin subtitle preference (e.g. *always Swedish*) is respected.
+- **Text subtitles** (SRT/ASS, embedded or external) are shown by the player as a WebVTT `<track>` with the whole file
+  – the most reliable way in Safari, also in iPhone fullscreen, and switching is instant. For **AirPlay** the stream
+  also carries them as HLS subtitle renditions; the server marks the chosen one as forced *for the Apple TV only*.
+- Your Jellyfin subtitle language (e.g. *always Swedish*) wins. If a title has no subtitles in that language, none are
+  shown (except forced ones) – instead of the file's default track, which on many releases is Chinese or similar.
 - **Image subtitles** (PGS/VobSub) are burned into the picture, at 1080p.
 - **Preparation:** the first time an embedded subtitle is requested, Jellyfin reads the whole video file to extract it –
-  minutes for large files. Rularr does this in the background for the whole library (pausing while someone watches),
-  and immediately for a title when someone opens it. A new background extraction only starts after 30 minutes without
+  minutes for large files. Rularr does this in the background for the whole library at night (01–07,
+  `SUBPREP_HOURS`), and immediately for a title when someone opens it; the subtitles then appear on their own. A new background extraction only starts after 30 minutes without
   streaming, since Jellyfin can't cancel one that has begun. Progress: *Settings → Overview*.
 
 Tip: Bazarr's *Ignore embedded PGS subtitles* makes it fetch text versions instead of relying on image subtitles.

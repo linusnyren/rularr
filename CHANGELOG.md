@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Subtitles rebuilt for reliability:** the player shows the chosen text subtitle as a WebVTT `<track>` (whole file)
+  instead of relying on Safari's handling of HLS subtitle tracks; HLS renditions stay for AirPlay, marked forced only
+  for the Apple TV. No more wrong-language fallback (e.g. Chinese) when your language is missing
+- Faster resume on large files: start 15 s before the resume point so Jellyfin doesn't restart the remux when Safari
+  asks for an earlier segment
+- Subtitle preparation runs at night only, so it never competes with someone watching
+- Playback log kept in `/data/logs/playback.log`
+
 - **English** everywhere – app, admin, installer (web and terminal) and install scripts. Picked from the browser/computer
   language, changeable per user; dates and numbers follow it, Seerr content comes in that language, and the installer
   configures Jellyfin metadata, library names and Bazarr subtitle languages to match
