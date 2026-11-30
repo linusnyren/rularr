@@ -33,7 +33,6 @@ struct Root: View {
                 MainView()
             }
         }
-        .tint(Theme.accent)
     }
 }
 

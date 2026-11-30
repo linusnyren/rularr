@@ -24,7 +24,6 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        UIRequiresFullScreen: true
         # only standard HTTPS/TLS – no export compliance paperwork (App Store Connect skips the question)
         ITSAppUsesNonExemptEncryption: false
         CFBundleDevelopmentRegion: en
@@ -42,6 +41,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.rularr.tv
         TARGETED_DEVICE_FAMILY: "3"
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        # no global tint: with Liquid Glass a tinted button fills with the colour and hides its own label
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
         GENERATE_INFOPLIST_FILE: NO

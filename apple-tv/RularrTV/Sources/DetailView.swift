@@ -97,8 +97,7 @@ struct DetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 20) {
                     ForEach(seasons) { s in
-                        Button(s.Name) { season = s.Id; Task { await loadEpisodes(s.Id) } }
-                            .tint(season == s.Id ? Theme.accent : nil)
+                        Chip(title: s.Name, selected: season == s.Id) { season = s.Id; Task { await loadEpisodes(s.Id) } }
                     }
                 }
                 .padding(.horizontal, 90).padding(.vertical, 20)

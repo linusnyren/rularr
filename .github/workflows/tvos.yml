@@ -13,6 +13,7 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
+      max-parallel: 1          # one Mac at a time – hosted macOS runners are often short on capacity
       matrix:
         include:
           - { name: "tvOS latest · Apple TV 4K", os: macos-15, xcode: "", runtime: "", device: "4K", tag: latest }

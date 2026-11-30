@@ -21,11 +21,11 @@ struct LibraryView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 20) {
                             ForEach(libs) { l in
-                                Button(l.name) { current = l; Task { await load() } }.tint(current == l ? Theme.accent : nil)
+                                Chip(title: l.name, selected: current == l) { current = l; Task { await load() } }
                             }
                             Divider().frame(height: 40)
                             ForEach(sorts, id: \.0) { s in
-                                Button(L(s.1)) { sort = s.0; Task { await load() } }.tint(sort == s.0 ? Theme.accent : nil)
+                                Chip(title: L(s.1), selected: sort == s.0) { sort = s.0; Task { await load() } }
                             }
                         }
                         .padding(.horizontal, 90).padding(.vertical, 20)

@@ -157,3 +157,22 @@ func runtime(_ ticks: Int64?) -> String? {
     let m = Int(t / 600_000_000)
     return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
 }
+
+/// A choice in a row of options (library, sort, season). Plain system button so it stays legible with Liquid Glass
+/// (tvOS 26) and the older look (Apple TV HD, Apple TV 4K 1st generation); the chosen one gets an accent dot.
+struct Chip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if selected { Circle().fill(Theme.accent).frame(width: 12, height: 12) }
+                Text(title)
+            }
+        }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
