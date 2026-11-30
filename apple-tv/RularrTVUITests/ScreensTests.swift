@@ -176,7 +176,9 @@ final class ScreensTests: XCTestCase {
                             shown = true
                         }
                         if p.playing, p.t >= 3.0, p.hasVideo, p.audio, !wantSub || p.cues > 0 { ok = true; break }
-                        usleep(300_000)
+                        // HEVC on a simulator without an HEVC decoder: no point waiting
+                        if hevcCopy, p.fields["hevc"] == "no", Date() > deadline.addingTimeInterval(-35) { break }
+                        usleep(700_000)
                     }
                 } else { last = "player never appeared" }
                 if !ok && hevcCopy && Probe(last).fields["hevc"] == "no" {

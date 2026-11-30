@@ -26,11 +26,20 @@ final class Playback: ObservableObject {
     /// UI tests only (launch argument -rularr.playbackProbe YES): what the player really does – ready, time, picture
     /// size, audio, and the subtitle cues AVPlayer rendered – shown as text the test reads
     static let probing = UserDefaults.standard.bool(forKey: "rularr.playbackProbe")
-    @Published var probe = "loading"
+    @Published var probe = "loading|stage=start"
     private let legible = LegibleCounter()
-    private var probeObserver: Any?
+    private var probeTask: Task<Void, Never>?
+    private var stage = "start"
 
-    init(api: API, me: Me) { self.api = api; self.me = me }
+    init(api: API, me: Me) {
+        self.api = api; self.me = me
+        if Self.probing {
+            // independent of playback progress, so a stall or an early failure is visible too
+            probeTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled { self?.updateProbe(); try? await Task.sleep(nanoseconds: 400_000_000) }
+            }
+        }
+    }
 
     private var jf: String { API.jf(item?.peer) }
 
@@ -89,6 +98,7 @@ final class Playback: ObservableObject {
         // an image subtitle (PGS/DVD) can only be shown burned into the picture
         let chosen = it.MediaStreams?.first { $0.kind == "Subtitle" && $0.Index == subIndex }
         let burn = chosen?.isImageSubtitle ?? false
+        stage = "playbackinfo"
         var (info, ms) = try await playbackInfo(it, burnImageSubs: burn, directPlay: true)
         // the Apple TV only shows subtitles inside an HLS stream (or mov_text inside an MP4) – if the file would be
         // played directly but the chosen subtitle is separate, ask for the stream instead
@@ -125,10 +135,14 @@ final class Playback: ObservableObject {
             out.setDelegate(legible, queue: .main)
             playerItem.add(out)
         }
+        stage = "item"
         player.replaceCurrentItem(with: playerItem)
+        stage = "subtitle"
         if let si = subIndex { await selectSubtitle(asset, playerItem, stream: it.MediaStreams?.first { $0.Index == si }) }
         else if let group = try? await asset.loadMediaSelectionGroup(for: .legible) { playerItem.select(nil, in: group) }   // "Off" means off
+        stage = "seek"
         if startTicks > 0 { await player.seek(to: CMTime(value: startTicks / 10_000, timescale: 1000)) }
+        stage = "play"
         player.play()
         observe(playerItem)
         await report("", ticks: startTicks)
@@ -144,12 +158,6 @@ final class Playback: ObservableObject {
     }
 
     private func observe(_ playerItem: AVPlayerItem) {
-        if Self.probing {
-            if let t = probeObserver { player.removeTimeObserver(t) }
-            probeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.updateProbe() }
-            }
-        }
         if let t = timeObserver { player.removeTimeObserver(t) }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.report("/Progress") }
@@ -161,13 +169,22 @@ final class Playback: ObservableObject {
     }
 
     private func updateProbe() {
-        guard let it = player.currentItem else { probe = "no item"; return }
+        let hevc = Hardware.current.hevc ? "yes" : "no"
+        guard let it = player.currentItem else {
+            probe = "\(error != nil ? "failed" : "loading")|stage=\(stage)|hevc=\(hevc)|err=\((error ?? "").replacingOccurrences(of: "|", with: "/"))"
+            return
+        }
         let status = it.status == .readyToPlay ? "ready" : it.status == .failed ? "failed" : "loading"
         let size = it.presentationSize
         let audio = it.tracks.contains { $0.assetTrack?.mediaType == .audio && $0.isEnabled }
-        let err = (it.error?.localizedDescription ?? error ?? "").replacingOccurrences(of: "|", with: "/")
+        let control = player.timeControlStatus == .playing ? "playing" : player.timeControlStatus == .paused ? "paused" : "waiting"
+        let waiting = player.reasonForWaitingToPlay?.rawValue.replacingOccurrences(of: "AVPlayerWaiting", with: "") ?? ""
+        let buffered = it.loadedTimeRanges.map { $0.timeRangeValue }.map { CMTimeGetSeconds(CMTimeRangeGetEnd($0)) }.max() ?? 0
+        let logErr = it.errorLog()?.events.last.map { "\($0.errorStatusCode) \($0.errorComment ?? "")" } ?? ""
+        let err = (it.error.map { "\(($0 as NSError).code) \($0.localizedDescription)" } ?? error ?? logErr).replacingOccurrences(of: "|", with: "/")
         probe = "\(status)|t=\(String(format: "%.1f", player.currentTime().seconds))|video=\(Int(size.width))x\(Int(size.height))" +
-                "|audio=\(audio ? "yes" : "no")|cues=\(legible.count)|hevc=\(Hardware.current.hevc ? "yes" : "no")|text=\(legible.last)|err=\(err)"
+                "|audio=\(audio ? "yes" : "no")|cues=\(legible.count)|hevc=\(hevc)|stage=\(stage)|ctl=\(control)\(waiting.isEmpty ? "" : ":" + waiting)" +
+                "|buf=\(String(format: "%.1f", buffered))|text=\(legible.last)|err=\(err)"
     }
 
     private var ticks: Int64 { Int64(max(0, player.currentTime().seconds) * 10_000_000) }
@@ -196,7 +213,7 @@ final class Playback: ObservableObject {
 
     func stop() async {
         if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
-        if let t = probeObserver { player.removeTimeObserver(t); probeObserver = nil }
+        probeTask?.cancel()
         if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
         await report("/Stopped")
         player.pause()
