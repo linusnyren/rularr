@@ -39,7 +39,8 @@ Everything plays – what the Apple TV can't decode is converted on the server, 
 | H.264, HEVC (8/10-bit), HDR10, HLG, Dolby Vision 5/8 – in MP4/MOV | the file itself |
 | the same in MKV, TS, AVI | the same video, repacked into HLS (no re-encoding, HDR kept) |
 | AV1, VP9, MPEG-2, MPEG-4 (DivX/Xvid), VC-1, 10-bit H.264, 12-bit or 4:2:2 HEVC, interlaced | converted to H.264/HEVC |
-| AAC, AC-3, E-AC-3 / Dolby Atmos, FLAC, ALAC, MP3 | untouched |
+| AAC, AC-3, E-AC-3 / Dolby Atmos, FLAC, ALAC | untouched |
+| MP3 | untouched in MP4 files; Apple Lossless when repacked into HLS (Apple doesn't take MP3 there) |
 | TrueHD, DTS, DTS-HD MA, PCM, Opus, Vorbis | Apple Lossless (bit-perfect, up to 7.1) |
 | SRT, WebVTT, mov_text, ASS/SSA, external subtitle files | text subtitles in the stream (ASS without burning in) |
 | PGS, DVD and DVB subtitles | burned into the picture when you pick them |

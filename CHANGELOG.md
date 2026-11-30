@@ -24,6 +24,8 @@
 - Installer: optional **Friends** step – paste invite codes and friends' libraries are joined at the end
 - Friends' streams also work for players without the session cookie (Apple TV app, AirPlay)
 - README rewritten around what you can do
+- **Fixed:** files with MP3 audio that had to be repacked into HLS (e.g. DivX/Xvid AVIs, MKVs) didn't play on
+  Apple devices – Apple's HLS doesn't take MP3 inside fMP4. It's now converted (web app and Apple TV)
 - **ASS/SSA subtitles are no longer burned in** (web app, AirPlay and Apple TV): delivered separately and added to
   the HLS stream as WebVTT by Rularr – the video is copied instead of re-encoded, and HDR is kept
 - **Fixed:** adding Rularr to an existing stack with the example compose file crashed at start (`EACCES` on

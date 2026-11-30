@@ -55,7 +55,10 @@ gen v-h264-remux.mkv      $V $A2 $X264 -c:a aac
 gen v-h264-10bit.mkv      $V $A2 $X264 -pix_fmt yuv420p10le -profile:v high10 -c:a aac
 gen v-h264-interlaced.ts  $V $A2 $X264 -flags +ildct+ilme -x264opts tff=1 -c:a aac
 gen v-hevc.mp4            $V $A2 -c:v libx265 -preset ultrafast -tag:v hvc1 -x265-params log-level=error -c:a aac
-gen v-hevc10-hdr10.mkv    $V $A2 -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -x265-params "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400" -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -c:a aac
+HDR10="format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv"
+HLG="format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv"
+gen v-hevc10-hdr10.mkv    $V $A2 -vf "$HDR10" -c:v libx265 -preset ultrafast -x265-params "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400" -c:a aac
+gen v-hevc10-hlg.mkv      $V $A2 -vf "$HLG" -c:v libx265 -preset ultrafast -x265-params "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc" -c:a aac
 gen v-hevc12.mkv          $V $A2 -c:v libx265 -preset ultrafast -pix_fmt yuv420p12le -x265-params log-level=error -c:a aac
 gen v-av1.mkv             $V $A2 -c:v libsvtav1 -preset 12 -svtav1-params verbosity=0 -c:a aac
 gen v-vp9.webm            $V $A2 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 500k -c:a libopus

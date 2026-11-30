@@ -167,7 +167,7 @@ final class Playback: ObservableObject {
         let audio = it.tracks.contains { $0.assetTrack?.mediaType == .audio && $0.isEnabled }
         let err = (it.error?.localizedDescription ?? error ?? "").replacingOccurrences(of: "|", with: "/")
         probe = "\(status)|t=\(String(format: "%.1f", player.currentTime().seconds))|video=\(Int(size.width))x\(Int(size.height))" +
-                "|audio=\(audio ? "yes" : "no")|cues=\(legible.count)|text=\(legible.last)|err=\(err)"
+                "|audio=\(audio ? "yes" : "no")|cues=\(legible.count)|hevc=\(Hardware.current.hevc ? "yes" : "no")|text=\(legible.last)|err=\(err)"
     }
 
     private var ticks: Int64 { Int64(max(0, player.currentTime().seconds) * 10_000_000) }

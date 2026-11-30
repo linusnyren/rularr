@@ -26,12 +26,13 @@ const EXPECT = {
   'v-h264-10bit.mkv':     { '4k': 'encode', hd: 'encode' },
   'v-h264-interlaced.ts': { '4k': 'encode', hd: 'encode' },
   'v-hevc.mp4':           { '4k': 'copy', hd: 'encode' },
-  'v-hevc10-hdr10.mkv':   { '4k': 'copy', hd: 'encode', hdr: { '4k': true } },
+  'v-hevc10-hdr10.mkv':   { '4k': 'copy', hd: 'encode', hdr: { '4k': true }, range: 'HDR10' },
+  'v-hevc10-hlg.mkv':     { '4k': 'copy', hd: 'encode', hdr: { '4k': true }, range: 'HLG' },
   'v-hevc12.mkv':         { '4k': 'encode', hd: 'encode' },
   'v-av1.mkv':            { '4k': 'encode', hd: 'encode' },
   'v-vp9.webm':           { '4k': 'encode', hd: 'encode' },
   'v-mpeg2.ts':           { '4k': 'encode', hd: 'encode' },
-  'v-mpeg4.avi':          { '4k': 'encode', hd: 'encode', audio: 'mp3' },
+  'v-mpeg4.avi':          { '4k': 'encode', hd: 'encode' },
   'a-aac-51.mkv':         { '4k': 'copy', hd: 'copy', audio: 'aac', channels: 6 },
   'a-ac3-51.mkv':         { '4k': 'copy', hd: 'copy', audio: 'ac3', channels: 6 },
   'a-eac3-51.mkv':        { '4k': 'copy', hd: 'copy', audio: 'eac3', channels: 6 },
@@ -41,7 +42,7 @@ const EXPECT = {
   'a-pcm.mkv':            { '4k': 'copy', hd: 'copy', audio: 'alac' },
   'a-opus.mkv':           { '4k': 'copy', hd: 'copy', audio: 'alac' },
   'a-vorbis.mkv':         { '4k': 'copy', hd: 'copy', audio: 'alac' },
-  'a-mp3.mkv':            { '4k': 'copy', hd: 'copy', audio: 'mp3' },
+  'a-mp3.mkv':            { '4k': 'copy', hd: 'copy', audio: 'alac' },   // MP3 isn't allowed inside fMP4 HLS on Apple
   's-srt.mkv':            { '4k': 'copy', hd: 'copy', sub: true },
   's-ass.mkv':            { '4k': 'copy', hd: 'copy', sub: true },
   's-movtext.mp4':        { '4k': 'copy', hd: 'copy', sub: true },
@@ -50,6 +51,7 @@ const EXPECT = {
   'm-multiaudio.mkv':     { '4k': 'copy', hd: 'copy', tracks: { eac3: 'eac3', truehd: 'alac', aac: 'aac' } },
 };
 
+const srcAudioCodec = ms => ((ms.MediaStreams || []).find(s => s.Type === 'Audio') || {}).Codec || '';
 const auth = () => `MediaBrowser Client="Rularr codec check", Device="CI", DeviceId="${DEVICE}", Version="1"${token ? `, Token="${token}"` : ''}`;
 async function api(path, opts = {}) {
   const r = await fetch(JF + path, { ...opts, headers: { Authorization: auth(), 'Content-Type': 'application/json', ...(opts.headers || {}) },
@@ -224,6 +226,8 @@ async function check(item, user, variant, { audioIndex, subIndex, label }, expor
   if (v && v.codec_name === 'h264' && /10/.test(v.pix_fmt || '')) res.problems.push('10-bit H.264 not playable');
   if (v && v.codec_name === 'hevc' && /12|422|444/.test(v.pix_fmt || '')) res.problems.push(`HEVC ${v.pix_fmt} not playable`);
   if (!a || !OK_AUDIO.includes(a.codec_name)) res.problems.push(`audio ${a ? a.codec_name : 'missing'} not playable`);
+  // Apple's HLS takes MP3 only in MPEG-TS/packed audio – not inside fMP4 segments (AVPlayer refuses the stream)
+  if (a && a.codec_name === 'mp3' && res.mode !== 'direct play') res.problems.push('MP3 inside fMP4 HLS – Apple TV refuses it');
 
   const e = EXPECT[name] || {};
   const want = e[variant];
@@ -233,9 +237,10 @@ async function check(item, user, variant, { audioIndex, subIndex, label }, expor
   if (want === 'encode' && copied && v && srcVideo && v.codec_name === srcVideo.Codec && !OK_VIDEO[variant].includes(srcVideo.Codec)) res.problems.push('unplayable video passed through');
   const srcAudio = (ms.MediaStreams || []).find(s => s.Type === 'Audio' && s.Index === audioIndex);
   const wantAudio = e.tracks && srcAudio ? e.tracks[(srcAudio.Codec || '').toLowerCase()] : e.audio;
-  if (wantAudio && a && a.codec_name !== wantAudio) res.problems.push(`audio ${a.codec_name}, expected ${wantAudio}`);
+  if (wantAudio && a && a.codec_name !== wantAudio && !(wantAudio === 'alac' && ['aac', 'flac'].includes(a.codec_name) && /mp3/.test(srcAudioCodec(ms)))) res.problems.push(`audio ${a.codec_name}, expected ${wantAudio}`);
   if (e.channels && a && a.channels < e.channels) res.problems.push(`audio ${a.channels}ch, expected ${e.channels}ch`);
   if (e.hdr && e.hdr[variant] && !/HDR/.test(res.out)) res.problems.push('HDR lost');
+  if (e.range && srcVideo && srcVideo.VideoRangeType !== e.range) res.problems.push(`Jellyfin sees ${srcVideo.VideoRangeType}, test file is ${e.range}`);
   if (subIndex != null && !subOk) res.problems.push('subtitle missing from the stream' + (res.subDetail ? ` – ${res.subDetail}` : ''));
   if (ex) {
     // what the mock server answers for this title (Items/<id> and PlaybackInfo), and what the app's test expects

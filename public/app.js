@@ -969,7 +969,8 @@ function deviceProfile(maxBitrate) {
     TranscodingProfiles: [{
       Container: 'mp4', Type: 'Video', Protocol: 'hls', Context: 'Streaming',
       VideoCodec: (CAPS.hevc ? ['hevc', 'h264'] : ['h264']).join(','),
-      AudioCodec: [...audioOut, ...audioCopy.filter(x => !audioOut.includes(x))].join(','),
+      // no MP3 here: Apple's HLS refuses MP3 inside fMP4 segments (it's fine in plain MP4 files, above)
+      AudioCodec: [...audioOut, ...audioCopy.filter(x => !audioOut.includes(x) && x !== 'mp3')].join(','),
       MaxAudioChannels: '8', MinSegments: '2', BreakOnNonKeyFrames: true,
     }],
     ContainerProfiles: [],

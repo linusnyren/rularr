@@ -1,5 +1,5 @@
 {
-  "_about": "What the Apple TV app tells Jellyfin it can play. Two variants, chosen by the app from hardware decoding: '4k' for every Apple TV 4K (HEVC, HDR, 4K60 – incl. the 1st generation from 2017) and 'hd' for the Apple TV HD (H.264 up to 1080p, SDR). Everything else is converted by Jellyfin: MKV/AVI/TS are remuxed to HLS (fMP4) when the codecs fit; AV1, VP9, MPEG-2, VC-1, MPEG-4 ASP, 10-bit H.264 and 12-bit/4:2:2 HEVC are transcoded; TrueHD, DTS, Opus, Vorbis and PCM become Apple Lossless (lossless, up to 7.1); text subtitles (SRT, mov_text, WebVTT) become WebVTT inside the stream; ASS/SSA are delivered separately (Jellyfin can't convert them in the stream and would burn them in) and Rularr adds them to the stream as WebVTT (RularrExternalSub=<index>); image subtitles (PGS, DVD, DVB) are burned in when chosen (the app switches SubtitleProfiles to Encode). The same file is used by apple-tv/ci/codec-check.js.",
+  "_about": "What the Apple TV app tells Jellyfin it can play. Two variants, chosen by the app from hardware decoding: '4k' for every Apple TV 4K (HEVC, HDR, 4K60 – incl. the 1st generation from 2017) and 'hd' for the Apple TV HD (H.264 up to 1080p, SDR). Everything else is converted by Jellyfin: MKV/AVI/TS are remuxed to HLS (fMP4) when the codecs fit; AV1, VP9, MPEG-2, VC-1, MPEG-4 ASP, 10-bit H.264 and 12-bit/4:2:2 HEVC are transcoded; TrueHD, DTS, Opus, Vorbis and PCM become Apple Lossless (and MP3 too when it has to go into HLS – Apple only takes MP3 in plain files) (lossless, up to 7.1); text subtitles (SRT, mov_text, WebVTT) become WebVTT inside the stream; ASS/SSA are delivered separately (Jellyfin can't convert them in the stream and would burn them in) and Rularr adds them to the stream as WebVTT (RularrExternalSub=<index>); image subtitles (PGS, DVD, DVB) are burned in when chosen (the app switches SubtitleProfiles to Encode). The same file is used by apple-tv/ci/codec-check.js.",
   "4k": {
     "MaxStreamingBitrate": 120000000,
     "MaxStaticBitrate": 120000000,
@@ -18,7 +18,7 @@
         "Protocol": "hls",
         "Context": "Streaming",
         "VideoCodec": "hevc,h264",
-        "AudioCodec": "alac,eac3,ac3,aac,mp3,flac",
+        "AudioCodec": "alac,eac3,ac3,aac,flac",
         "MaxAudioChannels": "8",
         "MinSegments": "2",
         "BreakOnNonKeyFrames": true
@@ -166,7 +166,7 @@
         "Protocol": "hls",
         "Context": "Streaming",
         "VideoCodec": "h264",
-        "AudioCodec": "alac,eac3,ac3,aac,mp3,flac",
+        "AudioCodec": "alac,eac3,ac3,aac,flac",
         "MaxAudioChannels": "8",
         "MinSegments": "2",
         "BreakOnNonKeyFrames": true
