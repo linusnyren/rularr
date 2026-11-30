@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+// A stand-in for Rularr used by the Apple TV app's UI tests in CI: the same endpoints the app calls, with fictional
+// titles, generated artwork, a friend's shared library and a short HLS stream with subtitles.
+//   node mock-server.js [port]      (default 8585)
+// TV sign-in: the code is "approved" after a few polls, like someone typing it on their phone.
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PORT = Number(process.argv[2] || 8585);
+const MEDIA = path.join(__dirname, 'media');
+const TITLES = JSON.parse(fs.readFileSync(path.join(__dirname, 'titles.json'), 'utf8'));
+const USER = 'u0000000000000000000000000000001';
+const name = id => (TITLES.find(t => t.id === id) || { name: id }).name;
+
+const OVERVIEW = {
+  m1: 'A meteorologist on a remote island discovers the aurora is sending messages – and only she can read them.',
+  m2: 'Two estranged brothers drive their late father\'s truck from Kiruna to Malmö, one argument at a time.',
+  m3: 'In a harbour city made of glass, a smuggler must move a secret nobody can see through.',
+  m4: 'Every night at twelve the orchard remembers who planted it. This year it wants something back.',
+  m5: 'A school class builds a satellite out of paper for a competition – and it actually reaches orbit.',
+  m6: 'A retired engineer restores a silent locomotive and uncovers what the town buried with it.',
+  s1: 'A research station at the end of a fjord, eight scientists and a winter that will not end.',
+  s2: 'A mining family, three generations and a hill full of copper – and secrets.',
+  p1: 'A radio host starts receiving calls from listeners who do not exist yet.',
+  p2: 'A gardener spends one winter keeping a greenhouse alive for a stranger.',
+};
+const PEOPLE = [
+  ['person1', 'Alva Lindqvist', 'Mira'], ['person2', 'Jonas Ek', 'Erik'], ['person3', 'Sara Holm', 'Liv'],
+  ['person4', 'David Moreau', 'Captain Vale'], ['person5', 'Nora Berg', 'The Keeper'], ['person6', 'Oskar Wall', 'Sven'],
+].map(([Id, Name, Role]) => ({ Id, Name, Role, Type: 'Actor', PrimaryImageTag: 't' }));
+
+const TICKS = 1e7;
+function movie(id, extra = {}) {
+  const i = Number(id.slice(1));
+  return {
+    Id: id, Name: name(id), Type: 'Movie', ProductionYear: 2018 + i, OfficialRating: i % 2 ? '11' : '15',
+    CommunityRating: 6.5 + i * 0.3, RunTimeTicks: (95 + i * 7) * 60 * TICKS, Overview: OVERVIEW[id], Genres: ['Drama', i % 2 ? 'Mystery' : 'Adventure'],
+    ImageTags: { Primary: 't' }, BackdropImageTags: ['t'], ProviderIds: { Imdb: `tt000000${i}`, Tmdb: String(1000 + i) },
+    UserData: { PlaybackPositionTicks: 0, Played: false, IsFavorite: false }, People: PEOPLE,
+    Studios: [{ Name: 'Rularr Pictures' }], ...extra,
+  };
+}
+function series(id) {
+  const i = Number(id.slice(1));
+  return {
+    Id: id, Name: name(id), Type: 'Series', ProductionYear: 2021 + i, OfficialRating: '15', CommunityRating: 8.1, Status: 'Continuing',
+    ChildCount: 2, Overview: OVERVIEW[id], Genres: ['Drama', 'Thriller'], ImageTags: { Primary: 't' }, BackdropImageTags: ['t'],
+    ProviderIds: { Imdb: `tt00000${i}0`, Tmdb: String(2000 + i) }, UserData: { UnplayedItemCount: 6 }, People: PEOPLE, Studios: [{ Name: 'Nordic Streams' }],
+  };
+}
+const EP_NAMES = ['Arrival', 'The Signal', 'White Nights', 'Thaw', 'Below the Ice', 'Departures'];
+function episodes(sid, season) {
+  return EP_NAMES.slice(0, 4).map((n, k) => ({
+    Id: `${sid}s${season}e${k + 1}`, Name: n, Type: 'Episode', SeriesId: sid, SeriesName: name(sid), SeasonId: `${sid}-season${season}`,
+    ParentIndexNumber: season, IndexNumber: k + 1, RunTimeTicks: 52 * 60 * TICKS, Overview: `${n}: ${OVERVIEW[sid]}`,
+    ImageTags: { Primary: 't' }, ParentBackdropItemId: sid, ParentBackdropImageTags: ['t'], SeriesPrimaryImageTag: 't',
+    UserData: { PlaybackPositionTicks: season === 1 && k === 1 ? 2 * TICKS : 0, Played: season === 1 && k === 0, PlayedPercentage: season === 1 && k === 1 ? 38 : 0 },
+  }));
+}
+// resume points are a few seconds in – the test video is only 20 s long
+const OWN = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map(id => movie(id, id === 'm2' ? { UserData: { PlaybackPositionTicks: 2 * TICKS, PlayedPercentage: 40 } } : {}))
+  .concat(['s1', 's2'].map(series));
+const FRIEND = [movie('p1'), movie('p2')];
+const find = id => OWN.concat(FRIEND).find(x => x.Id === id) || ['s1', 's2'].flatMap(s => [1, 2].flatMap(n => episodes(s, n))).find(x => x.Id === id);
+
+function withMedia(it) {
+  return {
+    ...it, MediaSources: [{ Id: it.Id, MediaStreams: streams() }], MediaStreams: streams(),
+  };
+}
+function streams() {
+  return [
+    { Index: 0, Type: 'Video', Codec: 'h264', VideoRangeType: 'SDR', Width: 1280 },
+    { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'eng', Channels: 2, IsDefault: true, DisplayTitle: 'English - AAC - Stereo' },
+    { Index: 2, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English', IsExternal: true },
+  ];
+}
+
+let polls = 0;
+const signedIn = req => /mh_sid=mock/.test(req.headers.cookie || '');
+const json = (res, status, body, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
+
+function jellyfin(req, res, sub, q, peer) {
+  const pool = peer ? FRIEND : OWN;
+  let m;
+  if (sub === '/UserViews') return json(res, 200, { Items: [{ Id: 'lib-movies', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies' }, { Id: 'lib-shows', Name: 'Shows', Type: 'CollectionFolder', CollectionType: 'tvshows' }] });
+  if (sub === '/UserItems/Resume') return json(res, 200, { Items: peer ? [] : [OWN[1], episodes('s1', 1)[1]] });
+  if (sub === '/Shows/NextUp') return json(res, 200, { Items: peer ? [] : [episodes('s2', 1)[0]] });
+  if (sub === '/Items') {
+    let items = pool;
+    const parent = q.get('ParentId');
+    if (parent === 'lib-movies') items = OWN.filter(i => i.Type === 'Movie');
+    if (parent === 'lib-shows') items = OWN.filter(i => i.Type === 'Series');
+    const types = (q.get('IncludeItemTypes') || '').split(',').filter(Boolean);
+    if (types.length) items = items.filter(i => types.includes(i.Type));
+    const term = (q.get('searchTerm') || '').toLowerCase();
+    if (term) items = items.filter(i => i.Name.toLowerCase().includes(term));
+    return json(res, 200, { Items: items, TotalRecordCount: items.length });
+  }
+  if ((m = sub.match(/^\/Items\/([\w-]+)\/Images\/(\w+)$/))) {
+    let [, id, type] = m;
+    if (/s\d+e\d+$/.test(id)) { id = id.replace(/s\d+e\d+$/, ''); type = 'Backdrop'; }      // episode stills = series backdrop
+    if (type === 'Logo' || type === 'Thumb') type = 'Backdrop';
+    const f = path.join(MEDIA, 'img', `${id}-${type}.jpg`);
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=3600' });
+    return fs.createReadStream(f).pipe(res);
+  }
+  if ((m = sub.match(/^\/Items\/([\w-]+)\/Similar$/))) return json(res, 200, { Items: pool.filter(i => i.Id !== m[1]).slice(0, 5) });
+  if ((m = sub.match(/^\/Items\/([\w-]+)\/PlaybackInfo$/))) {
+    return json(res, 200, {
+      PlaySessionId: 'mock-session',
+      MediaSources: [{ Id: m[1], MediaStreams: streams(), TranscodingUrl: `/videos/hls/master.m3u8?MediaSourceId=${m[1]}`, SupportsDirectPlay: false, DefaultSubtitleStreamIndex: 2 }],
+    });
+  }
+  if ((m = sub.match(/^\/Items\/([\w-]+)$/))) { const it = find(m[1]); return it ? json(res, 200, withMedia(it)) : json(res, 404, { error: 'not found' }); }
+  if ((m = sub.match(/^\/Shows\/([\w-]+)\/Seasons$/))) return json(res, 200, { Items: [1, 2].map(n => ({ Id: `${m[1]}-season${n}`, Name: `Season ${n}`, Type: 'Season', IndexNumber: n, UserData: { UnplayedItemCount: 3 } })) });
+  if ((m = sub.match(/^\/Shows\/([\w-]+)\/Episodes$/))) {
+    const season = Number(((q.get('seasonId') || '').match(/season(\d)/) || [0, 1])[1]);
+    return json(res, 200, { Items: q.get('seasonId') ? episodes(m[1], season) : episodes(m[1], 1).concat(episodes(m[1], 2)) });
+  }
+  if ((m = sub.match(/^\/Users\/(\w+)$/))) return json(res, 200, { Id: USER, Name: 'Demo', Configuration: { SubtitleMode: 'Always', SubtitleLanguagePreference: 'eng' } });
+  if (sub === '/Persons') return json(res, 200, { Items: PEOPLE.map(p => ({ Id: p.Id, Name: p.Name, ImageTags: { Primary: 't' }, ProviderIds: {} })) });
+  if ((m = sub.match(/^\/videos\/hls\/([\w.]+)$/i))) {
+    const f = path.join(MEDIA, 'hls', m[1]);
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    let text = fs.readFileSync(f);
+    // like Rularr does for the Apple TV: the chosen subtitle is FORCED so it shows
+    if (m[1] === 'master.m3u8') text = Buffer.from(text.toString().replace('FORCED=NO', 'FORCED=YES'));
+    const type = { '.m3u8': 'application/vnd.apple.mpegurl', '.mp4': 'video/mp4', '.m4s': 'video/iso.segment', '.vtt': 'text/vtt' }[path.extname(f)] || 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': text.length });
+    return res.end(text);
+  }
+  if (/^\/Sessions\/Playing/.test(sub) || /^\/Videos\/ActiveEncodings/.test(sub) || /^\/User(Played|Favorite)Items\//.test(sub)) { res.writeHead(204); return res.end(); }
+  return json(res, 404, { error: `mock: ${sub}` });
+}
+
+const SEERR = ['Ocean Clock', 'The Lantern Year', 'Small Hours', 'Iron Meadow', 'Ninth Floor', 'Blue Summit'].map((title, k) => ({
+  id: 501 + k, mediaType: k % 3 === 2 ? 'tv' : 'movie', title, name: title, posterPath: null, overview: 'A fictional title from the mock server.',
+  releaseDate: `202${k}-05-01`, voteAverage: 7 + k * 0.2, mediaInfo: k === 1 ? { status: 2 } : k === 4 ? { status: 5 } : null,
+}));
+
+http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname, q = url.searchParams;
+  console.log(req.method, req.url);
+  if (p === '/api/health') return json(res, 200, { ok: true });
+  if (p === '/api/tv/pair' && req.method === 'POST') { polls = 0; return json(res, 200, { pairId: 'a'.repeat(32), code: '482913', expiresIn: 600 }); }
+  if (p.startsWith('/api/tv/pair/')) {
+    if (++polls < 4) return json(res, 202, { pending: true });
+    return json(res, 200, me(), { 'Set-Cookie': 'mh_sid=mock; Path=/; HttpOnly' });
+  }
+  if (p === '/api/login' && req.method === 'POST') return json(res, 200, me(), { 'Set-Cookie': 'mh_sid=mock; Path=/; HttpOnly' });
+  if (p === '/api/logout') return json(res, 200, { ok: true }, { 'Set-Cookie': 'mh_sid=; Path=/; Max-Age=0' });
+  if (!signedIn(req) && !/\/videos\//i.test(p)) return json(res, 401, { error: 'Not signed in' });
+  if (p === '/api/me') return json(res, 200, me());
+  if (p === '/api/fed/peers') return json(res, 200, [{ id: 'anna', name: "Anna's Rularr", online: true, libraries: [{ Id: 'plib', Name: 'Movies', CollectionType: 'movies' }] }]);
+  if (p === '/api/ratings') return json(res, 200, { imdb: { rating: 7.9, votes: 18342 }, rt: { critics: 91, audience: 87 } });
+  if (p.startsWith('/api/seerr/discover/')) return json(res, 200, { results: SEERR, totalResults: SEERR.length });
+  if (p === '/api/seerr/search') return json(res, 200, { results: SEERR.filter(s => s.title.toLowerCase().includes((q.get('query') || '').toLowerCase())), totalResults: 1 });
+  if (/^\/api\/seerr\/(movie|tv)\/\d+$/.test(p)) { const s = SEERR.find(x => p.endsWith('/' + x.id)) || SEERR[0]; return json(res, 200, { ...s, runtime: 112, externalIds: { imdbId: 'tt0000009' } }); }
+  if (/^\/api\/seerr\/person\/\d+$/.test(p)) return json(res, 200, { name: 'Alva Lindqvist', biography: 'A fictional actor from the mock server.' });
+  if (/^\/api\/seerr\/person\/\d+\/combined_credits$/.test(p)) return json(res, 200, { cast: [] });
+  if (p === '/api/seerr/request') return json(res, 200, { id: 1 });
+  let m;
+  if ((m = req.url.match(/^\/peer\/(\w+)\/jf(\/[^?]*)/))) return jellyfin(req, res, m[2], q, m[1]);
+  if ((m = req.url.match(/^\/jf(\/[^?]*)/))) return jellyfin(req, res, m[1], q, null);
+  json(res, 404, { error: 'mock: unknown ' + p });
+}).listen(PORT, () => console.log(`mock Rularr on :${PORT}`));
+
+function me() { return { name: 'Demo', userId: USER, isAdmin: false, deviceId: 'mock-tv', streamToken: 'mocktoken', features: { seerr: true, sharing: true } }; }

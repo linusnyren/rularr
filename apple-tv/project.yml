@@ -42,3 +42,26 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
         GENERATE_INFOPLIST_FILE: NO
+  # UI test: walks through every screen against the mock server (apple-tv/ci) and takes screenshots
+  RularrTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [RularrTVUITests]
+    dependencies:
+      - target: RularrTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.rularr.tv.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: RularrTV
+        TARGETED_DEVICE_FAMILY: "3"
+schemes:
+  RularrTV:
+    build:
+      targets:
+        RularrTV: all
+        RularrTVUITests: [test]
+    test:
+      targets: [RularrTVUITests]
+      environmentVariables:
+        MOCK_URL: http://127.0.0.1:8585

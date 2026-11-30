@@ -20,22 +20,38 @@ jobs:
           xcodebuild -project RularrTV.xcodeproj -scheme RularrTV -configuration Debug \
             -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | xcbeautify || exit ${PIPESTATUS[0]}
-      - name: Run in the simulator and take screenshots
+      - name: Mock Rularr server (fictional library, a friend, an HLS stream with subtitles)
+        run: |
+          nohup node apple-tv/ci/mock-server.js 8585 > mock.log 2>&1 &
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:8585/api/health && break; sleep 1; done
+      - name: UI test – sign in with a code, home, details, playback, library, search, discover, settings
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'tvOS' in k for x in v if '4K' in x['name']))")
           echo "Simulator: $UDID"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" apple-tv/build/Build/Products/Debug-appletvsimulator/RularrTV.app
-          xcrun simctl launch "$UDID" io.rularr.tv
-          sleep 20
-          mkdir -p shots
-          xcrun simctl io "$UDID" screenshot shots/setup.png
-          xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "RularrTV"' --style compact > shots/log.txt || true
-          # still running? (a crash on start would show here)
-          xcrun simctl spawn "$UDID" launchctl list | grep -i rularr || (echo "app is not running" && exit 1)
+          cd apple-tv
+          set -o pipefail
+          xcodebuild test -project RularrTV.xcodeproj -scheme RularrTV -destination "platform=tvOS Simulator,id=$UDID" \
+            -derivedDataPath build -resultBundlePath ../ui.xcresult | xcbeautify
+      - name: Screenshots from the UI test
+        if: always()
+        run: |
+          mkdir -p shots raw
+          xcrun xcresulttool export attachments --path ui.xcresult --output-path raw || true
+          python3 - <<'PY'
+          import json, os, shutil
+          try: m = json.load(open('raw/manifest.json'))
+          except Exception: m = []
+          for test in m:
+              for a in test.get('attachments', []):
+                  name = a.get('suggestedHumanReadableName') or a.get('exportedFileName')
+                  shutil.copy(os.path.join('raw', a['exportedFileName']), os.path.join('shots', name.split('_0_')[0] + '.png' if not name.endswith('.png') else name))
+          print(sorted(os.listdir('shots')))
+          PY
+          cp mock.log shots/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: apple-tv-screenshots
-          path: shots/
+          path: |
+            shots/
+            ui.xcresult
