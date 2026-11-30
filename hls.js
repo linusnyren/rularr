@@ -57,4 +57,12 @@ function rewriteMaster(text, { appleTv, query, itemId }) {
   return { text: out.join('\n'), removed: Math.max(0, kept - 1), addedSubtitle: !!subLine };
 }
 
-module.exports = { rewriteMaster };
+/**
+ * HLS WebVTT segments: Jellyfin tags them with MPEGTS:900000 (10 s, meant for its old TS format), but the fMP4 video
+ * starts at 0 (-copyts -start_at_zero). Players follow the tag → the text would come 10 s late.
+ */
+function fixVttTimestamps(text) {
+  return text.replace(/X-TIMESTAMP-MAP=MPEGTS:\d+,LOCAL:([0-9:.]+)/, 'X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:$1');
+}
+
+module.exports = { rewriteMaster, fixVttTimestamps };

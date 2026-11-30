@@ -45,8 +45,13 @@ Everything plays – what the Apple TV can't decode is converted on the server, 
 | PGS, DVD and DVB subtitles | burned into the picture when you pick them |
 
 During playback, swipe down for **Audio** and **Subtitles**: every track in the file, also the ones that aren't in
-the current stream – picking one continues where you are. Every change to the app is checked against a real Jellyfin
-with test files in all these formats (`apple-tv/ci/codec-check.sh`).
+the current stream – picking one continues where you are.
+
+Every change is tested in two steps: `apple-tv/ci/codec-check.sh` asks a real Jellyfin, three rounds, for test files
+in all these formats – each with subtitles on – and saves the streams exactly as an Apple TV gets them through Rularr.
+Then the app itself plays every one of them in the tvOS simulator, two rounds each on the newest tvOS (Apple TV 4K)
+and tvOS 26 (Apple TV HD): the picture and the clock must move, there must be sound, and the subtitle must be
+rendered by Apple's player.
 
 The app checks what the box decodes in hardware and asks Rularr only for that. Turn on *Settings → Video and
 Audio → Match Content* on the Apple TV, and the TV switches to each film's frame rate and HDR mode.

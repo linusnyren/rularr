@@ -10,6 +10,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PORT = Number(process.argv[2] || 8585);
+// Streams saved by codec-check.sh (EXPORT=…): every format exactly as Jellyfin + Rularr send it to an Apple TV. Each is
+// a title "c-…" here, for the app's playback test (ScreensTests.testCodecs).
+const CODEC_DIR = process.env.CODEC_DIR || '';
+const CASES = (() => { try { return JSON.parse(fs.readFileSync(path.join(CODEC_DIR, 'cases.json'), 'utf8')); } catch { return []; } })();
+const codecCase = id => CASES.find(c => c.id === id);
 const MEDIA = path.join(__dirname, 'media');
 const TITLES = JSON.parse(fs.readFileSync(path.join(__dirname, 'titles.json'), 'utf8'));
 const USER = 'u0000000000000000000000000000001';
@@ -85,9 +90,40 @@ let polls = 0;
 const signedIn = req => /mh_sid=mock/.test(req.headers.cookie || '');
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
 
+const TYPES = { '.m3u8': 'application/vnd.apple.mpegurl', '.mp4': 'video/mp4', '.m4s': 'video/iso.segment', '.vtt': 'text/vtt' };
+/** a file with byte ranges (AVPlayer asks for ranges of MP4 files it plays directly) */
+function sendFile(req, res, f) {
+  if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  const size = fs.statSync(f).size;
+  const type = TYPES[path.extname(f)] || 'application/octet-stream';
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+  if (m) {
+    const start = m[1] ? Number(m[1]) : size - Number(m[2]);
+    const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    res.writeHead(206, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes' });
+    return fs.createReadStream(f, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
+  fs.createReadStream(f).pipe(res);
+}
+
+function codecJellyfin(req, res, sub, c) {
+  const item = { Id: c.id, Name: c.label, Type: 'Movie', RunTimeTicks: 6 * 1e7, UserData: { PlaybackPositionTicks: 0 },
+                 MediaStreams: c.mediaStreams, MediaSources: [{ Id: c.id, MediaStreams: c.mediaStreams }] };
+  if (/\/PlaybackInfo$/.test(sub)) {
+    return json(res, 200, { PlaySessionId: 'codec-' + c.id, MediaSources: [{ Id: c.id, MediaStreams: c.mediaStreams, SupportsDirectPlay: c.direct,
+      ...(c.direct ? {} : { TranscodingUrl: `/videos/codec/${c.dir}/master.m3u8?MediaSourceId=${c.id}` }) }] });
+  }
+  if (/\/stream$/.test(sub)) return sendFile(req, res, path.join(CODEC_DIR, c.dir, 'file.mp4'));
+  if (/\/Images\//.test(sub)) { res.writeHead(404); return res.end(); }
+  return json(res, 200, item);
+}
+
 function jellyfin(req, res, sub, q, peer) {
   const pool = peer ? FRIEND : OWN;
   let m;
+  if ((m = sub.match(/^\/videos\/codec\/([\w.-]+)\/([\w.]+)$/i))) return sendFile(req, res, path.join(CODEC_DIR, m[1], m[2]));
+  if ((m = sub.match(/^\/(?:Items|Videos)\/(c-[\w-]+)/)) && codecCase(m[1])) return codecJellyfin(req, res, sub, codecCase(m[1]));
   if (sub === '/UserViews') return json(res, 200, { Items: [{ Id: 'lib-movies', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies' }, { Id: 'lib-shows', Name: 'Shows', Type: 'CollectionFolder', CollectionType: 'tvshows' }] });
   if (sub === '/UserItems/Resume') return json(res, 200, { Items: peer ? [] : [OWN[1], episodes('s1', 1)[1]] });
   if (sub === '/Shows/NextUp') return json(res, 200, { Items: peer ? [] : [episodes('s2', 1)[0]] });
@@ -150,6 +186,7 @@ http.createServer((req, res) => {
   const p = url.pathname, q = url.searchParams;
   console.log(req.method, req.url);
   if (p === '/api/health') return json(res, 200, { ok: true });
+  if (p === '/codec/cases.json') return json(res, 200, CASES.map(({ mediaStreams, ...c }) => c));
   if (p === '/api/tv/pair' && req.method === 'POST') { polls = 0; return json(res, 200, { pairId: 'a'.repeat(32), code: '482913', expiresIn: 600 }); }
   if (p.startsWith('/api/tv/pair/')) {
     if (++polls < 4) return json(res, 202, { pending: true });
@@ -167,7 +204,7 @@ http.createServer((req, res) => {
     return;
   }
   if (p === '/api/logout') return json(res, 200, { ok: true }, { 'Set-Cookie': 'mh_sid=; Path=/; Max-Age=0' });
-  if (!signedIn(req) && !/\/videos\//i.test(p)) return json(res, 401, { error: 'Not signed in' });
+  if (!signedIn(req) && !/\/videos\/|\/stream$/i.test(p)) return json(res, 401, { error: 'Not signed in' });
   if (p === '/api/me') return json(res, 200, me());
   if (p === '/api/fed/peers') return json(res, 200, [{ id: 'anna', name: "Anna's Rularr", online: true, libraries: [{ Id: 'plib', Name: 'Movies', CollectionType: 'movies' }] }]);
   if (p === '/api/ratings') return json(res, 200, { imdb: { rating: 7.9, votes: 18342 }, rt: { critics: 91, audience: 87 } });

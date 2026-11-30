@@ -200,7 +200,7 @@ async function jellyfinProxy(req, res, s, subpath, opts = {}) {
   // but the fMP4 video starts at 0 (-copyts -start_at_zero). Safari follows the tag → the text came 10 s late.
   if (req.method === 'GET' && /\/subtitles\/\d+\/stream\.vtt$/i.test(subpath.split('?')[0])) {
     const r = await fetch(url, { headers: { Authorization: jfAuthHeader(s), 'Accept-Encoding': 'identity' } });
-    const body = (await r.text()).replace(/X-TIMESTAMP-MAP=MPEGTS:\d+,LOCAL:([0-9:.]+)/, 'X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:$1');
+    const body = hls.fixVttTimestamps(await r.text());
     logStream(req, s, subpath, r.status, Date.now() - t0, body.length);
     return send(res, r.status, body, { 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'no-cache' });
   }

@@ -23,6 +23,13 @@ final class Playback: ObservableObject {
     /// bumps when the tracks or the choice change – the player's Audio/Subtitles menus are rebuilt
     @Published var tracksVersion = 0
 
+    /// UI tests only (launch argument -rularr.playbackProbe YES): what the player really does – ready, time, picture
+    /// size, audio, and the subtitle cues AVPlayer rendered – shown as text the test reads
+    static let probing = UserDefaults.standard.bool(forKey: "rularr.playbackProbe")
+    @Published var probe = "loading"
+    private let legible = LegibleCounter()
+    private var probeObserver: Any?
+
     init(api: API, me: Me) { self.api = api; self.me = me }
 
     private var jf: String { API.jf(item?.peer) }
@@ -112,6 +119,12 @@ final class Playback: ObservableObject {
         let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies])
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.externalMetadata = metadata(it)
+        if Self.probing {
+            legible.reset()
+            let out = AVPlayerItemLegibleOutput()
+            out.setDelegate(legible, queue: .main)
+            playerItem.add(out)
+        }
         player.replaceCurrentItem(with: playerItem)
         if let si = subIndex { await selectSubtitle(asset, playerItem, stream: it.MediaStreams?.first { $0.Index == si }) }
         else if let group = try? await asset.loadMediaSelectionGroup(for: .legible) { playerItem.select(nil, in: group) }   // "Off" means off
@@ -131,6 +144,12 @@ final class Playback: ObservableObject {
     }
 
     private func observe(_ playerItem: AVPlayerItem) {
+        if Self.probing {
+            if let t = probeObserver { player.removeTimeObserver(t) }
+            probeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.updateProbe() }
+            }
+        }
         if let t = timeObserver { player.removeTimeObserver(t) }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.report("/Progress") }
@@ -139,6 +158,16 @@ final class Playback: ObservableObject {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: playerItem, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.ended() }
         }
+    }
+
+    private func updateProbe() {
+        guard let it = player.currentItem else { probe = "no item"; return }
+        let status = it.status == .readyToPlay ? "ready" : it.status == .failed ? "failed" : "loading"
+        let size = it.presentationSize
+        let audio = it.tracks.contains { $0.assetTrack?.mediaType == .audio && $0.isEnabled }
+        let err = (it.error?.localizedDescription ?? error ?? "").replacingOccurrences(of: "|", with: "/")
+        probe = "\(status)|t=\(String(format: "%.1f", player.currentTime().seconds))|video=\(Int(size.width))x\(Int(size.height))" +
+                "|audio=\(audio ? "yes" : "no")|cues=\(legible.count)|text=\(legible.last)|err=\(err)"
     }
 
     private var ticks: Int64 { Int64(max(0, player.currentTime().seconds) * 10_000_000) }
@@ -167,6 +196,7 @@ final class Playback: ObservableObject {
 
     func stop() async {
         if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
+        if let t = probeObserver { player.removeTimeObserver(t); probeObserver = nil }
         if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
         await report("/Stopped")
         player.pause()
@@ -252,6 +282,11 @@ private struct PlayerHost: View {
 
     var body: some View {
         PlayerController(playback: playback, version: playback.tracksVersion).ignoresSafeArea()
+        if Playback.probing {
+            Text(playback.probe).font(.caption2).padding(8).background(.black.opacity(0.7))
+                .accessibilityIdentifier("playback-probe")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
         if let e = playback.error {
             VStack(spacing: 20) { Text(L("Couldn't play")).font(.title2.bold()); Text(e).foregroundStyle(.secondary); Button(L("Close"), action: close) }
         }
@@ -340,5 +375,17 @@ enum DeviceProfile {
             }
         }
         return p
+    }
+}
+
+/// Counts the subtitle cues AVPlayer actually rendered (UI tests – see Playback.probing)
+final class LegibleCounter: NSObject, AVPlayerItemLegibleOutputPushDelegate {
+    private(set) var count = 0
+    private(set) var last = ""
+    func reset() { count = 0; last = "" }
+    func legibleOutput(_ output: AVPlayerItemLegibleOutput, didOutputAttributedStrings strings: [NSAttributedString],
+                       nativeSampleBuffers nativeSamples: [Any], forItemTime itemTime: CMTime) {
+        let s = strings.map(\.string).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !s.isEmpty { count += 1; last = s.replacingOccurrences(of: "|", with: "/") }
     }
 }

@@ -13,11 +13,20 @@ jobs:
   codecs:
     name: Codecs · Jellyfin with the app's device profile
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: apple-tv/ci/codec-check.sh
+      - name: Codec check, 3 rounds – and save every stream for the app's playback test
+        run: EXPORT="$RUNNER_TEMP/codec-streams" ROUNDS=3 apple-tv/ci/codec-check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codec-streams
+          path: ${{ runner.temp }}/codec-streams/
+          if-no-files-found: ignore
   build:
+    needs: codecs
+    if: ${{ !cancelled() }}
     # newest tvOS on an Apple TV 4K, and the oldest supported tvOS (26) on a 1080p Apple TV – tvOS 26 is the last
     # release for the Apple TV 4K (1st generation, 2017) and the Apple TV HD, so this is what they run
     name: ${{ matrix.name }}
@@ -26,10 +35,10 @@ jobs:
       max-parallel: 1          # one Mac at a time – hosted macOS runners are often short on capacity
       matrix:
         include:
-          - { name: "tvOS latest · Apple TV 4K", os: macos-15, xcode: "", runtime: "", device: "4K", tag: latest }
-          - { name: "tvOS 26 · Apple TV 1080p", os: macos-15, xcode: "26", runtime: "26", device: "1080p", tag: tvos26 }
+          - { name: "tvOS latest · Apple TV 4K", os: macos-15, xcode: "", runtime: "", device: "4K", tag: latest, variant: 4k }
+          - { name: "tvOS 26 · Apple TV 1080p", os: macos-15, xcode: "26", runtime: "26", device: "1080p", tag: tvos26, variant: hd }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Xcode and tvOS simulator
@@ -46,11 +55,18 @@ jobs:
           xcodebuild -project RularrTV.xcodeproj -scheme RularrTV -configuration Debug \
             -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | xcbeautify || exit ${PIPESTATUS[0]}
-      - name: Mock Rularr server (fictional library, a friend, an HLS stream with subtitles)
+      - name: Streams from the codec check
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: codec-streams
+          path: codec-streams
+      - name: Mock Rularr server (fictional library, a friend, an HLS stream with subtitles, every codec)
         run: |
-          nohup node apple-tv/ci/mock-server.js 8585 > mock.log 2>&1 &
+          ls codec-streams 2>/dev/null | head -3 || echo "no codec streams"
+          CODEC_DIR="$PWD/codec-streams" nohup node apple-tv/ci/mock-server.js 8585 > mock.log 2>&1 &
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8585/api/health && break; sleep 1; done
-      - name: UI test – sign in with a code, home, details, playback, library, search, discover, settings
+      - name: UI test – every screen, and every codec played with subtitles
         run: |
           UDID=$(xcrun simctl list devices available -j | WANT="${{ matrix.device }}" RT="${{ matrix.runtime }}" python3 -c "
           import json, os, sys
@@ -64,6 +80,8 @@ jobs:
           echo "Simulator: $UDID"
           cd apple-tv
           set -o pipefail
+          # testCodecs plays every saved stream in the app, 2 rounds, with subtitles (the matrix's variant: 4k / hd)
+          export TEST_RUNNER_CODEC_VARIANT="${{ matrix.variant }}" TEST_RUNNER_CODEC_ROUNDS=2
           xcodebuild test -project RularrTV.xcodeproj -scheme RularrTV -destination "platform=tvOS Simulator,id=$UDID" \
             -derivedDataPath build -resultBundlePath ../ui.xcresult | xcbeautify
       - name: Screenshots from the UI test
@@ -79,7 +97,7 @@ jobs:
               for a in test.get('attachments', []):
                   # only the test's own screenshots ("01-sign-in-code" …), with clean file names
                   name = (a.get('suggestedHumanReadableName') or '').split('_0_')[0]
-                  if re.match(r'^\d\d[a-z]?-[\w-]+$', name) and a['exportedFileName'].endswith('.png'):
+                  if re.match(r'^(\d\d[a-z]?|c)-[\w.\[\]-]+$', name) and a['exportedFileName'].endswith('.png'):
                       shutil.copy(os.path.join('raw', a['exportedFileName']), os.path.join('shots', name + '.png'))
           print(sorted(os.listdir('shots')))
           PY

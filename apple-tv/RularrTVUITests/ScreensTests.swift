@@ -131,4 +131,73 @@ final class ScreensTests: XCTestCase {
         XCTAssertTrue(app.buttons["Try again"].exists)
         shot("15-unreachable")
     }
+
+    /// Plays every format saved by codec-check.sh (as Jellyfin + Rularr send it to an Apple TV) in the real app, several
+    /// rounds: the picture and the clock must move, there must be sound, and AVPlayer must render the subtitle.
+    func testCodecs() throws {
+        let env = ProcessInfo.processInfo.environment
+        let server = env["MOCK_URL"] ?? "http://127.0.0.1:8585"
+        guard let data = try? Data(contentsOf: URL(string: server + "/codec/cases.json")!),
+              let all = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !all.isEmpty else {
+            throw XCTSkip("no codec streams on the mock server (CODEC_DIR)")
+        }
+        let variant = env["CODEC_VARIANT"] ?? "4k"
+        let rounds = max(1, Int(env["CODEC_ROUNDS"] ?? "2") ?? 2)
+        let cases = all.filter { ($0["variant"] as? String) == variant }
+        XCTAssertFalse(cases.isEmpty, "no \(variant) streams")
+
+        // sign in once (the session is kept in the Keychain for the launches below)
+        launch(language: "en")
+        XCTAssertTrue(app.staticTexts["Continue watching"].waitForExistence(timeout: 60), "sign-in failed")
+        app.terminate()
+
+        var failures: [String] = []
+        for round in 1...rounds {
+            for c in cases {
+                guard let id = c["id"] as? String else { continue }
+                let label = c["label"] as? String ?? id
+                let wantSub = c["sub"] as? Bool ?? false
+                app.launchArguments = ["-rularr.server", server, "-rularr.autoplay", id, "-rularr.playbackProbe", "YES",
+                                       "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+                app.launch()
+                let probe = app.staticTexts["playback-probe"]
+                var last = "", shown = false, ok = false
+                if probe.waitForExistence(timeout: 30) {
+                    let deadline = Date().addingTimeInterval(45)
+                    while Date() < deadline {
+                        last = probe.label
+                        let p = Probe(last)
+                        if p.failed { break }
+                        // a screenshot while the subtitle is on screen (first round)
+                        if !shown, p.playing, p.t >= 1.0, !wantSub || p.cues > 0 {
+                            if round == 1 { shot("c-\(variant)-\(label)".replacingOccurrences(of: " ", with: "_")) }
+                            shown = true
+                        }
+                        if p.playing, p.t >= 3.0, p.hasVideo, p.audio, !wantSub || p.cues > 0 { ok = true; break }
+                        usleep(300_000)
+                    }
+                } else { last = "player never appeared" }
+                if !ok { failures.append("round \(round) \(label): \(last)") }
+                app.terminate()
+            }
+        }
+        XCTAssertTrue(failures.isEmpty, "\(failures.count) failed:\n" + failures.joined(separator: "\n"))
+    }
+}
+
+/// "ready|t=3.2|video=640x360|audio=yes|cues=1|text=…|err=" from the app's playback probe
+private struct Probe {
+    var fields: [String: String] = [:]
+    var status = ""
+    init(_ s: String) {
+        let parts = s.components(separatedBy: "|")
+        status = parts.first ?? ""
+        for p in parts.dropFirst() { let kv = p.split(separator: "=", maxSplits: 1).map(String.init); if kv.count == 2 { fields[kv[0]] = kv[1] } }
+    }
+    var playing: Bool { status == "ready" }
+    var failed: Bool { status == "failed" }
+    var t: Double { Double(fields["t"] ?? "") ?? 0 }
+    var cues: Int { Int(fields["cues"] ?? "") ?? 0 }
+    var audio: Bool { fields["audio"] == "yes" }
+    var hasVideo: Bool { !(fields["video"] ?? "0x0").hasPrefix("0x") }
 }

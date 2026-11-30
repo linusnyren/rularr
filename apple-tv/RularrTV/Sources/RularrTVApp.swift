@@ -64,6 +64,8 @@ enum Theme {
 
 struct MainView: View {
     @EnvironmentObject var model: AppModel
+    /// UI tests: -rularr.autoplay <item id> opens the player on that title right away
+    @State private var autoplay: Item? = UserDefaults.standard.string(forKey: "rularr.autoplay").map { Item(Id: $0, Name: "", kind: "Movie") }
 
     var body: some View {
         TabView {
@@ -73,5 +75,6 @@ struct MainView: View {
             if model.seerr { Tab(L("Discover"), systemImage: "sparkles") { DiscoverView() } }
             Tab(L("Settings"), systemImage: "gearshape") { SettingsView() }
         }
+        .fullScreenCover(item: $autoplay) { PlayerScreen(item: $0) }
     }
 }

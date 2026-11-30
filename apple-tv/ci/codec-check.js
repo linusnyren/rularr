@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 // Rularr's own master playlist rewrite (what the Apple TV really gets through Rularr)
-const { rewriteMaster } = require(process.env.RULARR_HLS || '/rularr/hls.js');
+const { rewriteMaster, fixVttTimestamps } = require(process.env.RULARR_HLS || '/rularr/hls.js');
 
 const JF = process.env.JF || 'http://127.0.0.1:8096';
 const PROFILES = JSON.parse(fs.readFileSync(process.env.PROFILE || '/res/DeviceProfile.json', 'utf8'));
@@ -46,7 +46,8 @@ const EXPECT = {
   's-ass.mkv':            { '4k': 'copy', hd: 'copy', sub: true },
   's-movtext.mp4':        { '4k': 'copy', hd: 'copy', sub: true },
   's-external.mp4':       { '4k': 'copy', hd: 'copy', sub: true },
-  'm-multiaudio.mkv':     { '4k': 'copy', hd: 'copy', tracks: { 1: 'eac3', 2: 'alac', 3: 'aac' } },
+  // every audio track picked in turn: source codec → what should arrive (indexes move with external subtitles)
+  'm-multiaudio.mkv':     { '4k': 'copy', hd: 'copy', tracks: { eac3: 'eac3', truehd: 'alac', aac: 'aac' } },
 };
 
 const auth = () => `MediaBrowser Client="Rularr codec check", Device="CI", DeviceId="${DEVICE}", Version="1"${token ? `, Token="${token}"` : ''}`;
@@ -95,7 +96,7 @@ async function setup() {
 
 function probe(file) {
   const j = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]).toString());
-  return { format: j.format.format_name, streams: j.streams };
+  return { format: j.format.format_name, duration: j.format.duration, streams: j.streams };
 }
 
 async function fetchTo(url, file) {
@@ -106,20 +107,40 @@ async function fetchTo(url, file) {
   return b;
 }
 
-async function check(item, user, variant, { audioIndex, subIndex, label }) {
-  const name = item.Path.split('/').pop();
+async function playbackInfo(item, user, variant, { audioIndex, subIndex, directPlay }) {
   const profile = JSON.parse(JSON.stringify(PROFILES[variant]));
-  const body = { UserId: user, MaxStreamingBitrate: profile.MaxStreamingBitrate, MediaSourceId: item.Id, EnableDirectPlay: true,
+  const body = { UserId: user, MaxStreamingBitrate: profile.MaxStreamingBitrate, MediaSourceId: item.Id, EnableDirectPlay: directPlay,
                  EnableDirectStream: true, EnableTranscoding: true, AllowVideoStreamCopy: true, AllowAudioStreamCopy: true,
                  AutoOpenLiveStream: true, DeviceProfile: profile, SubtitleStreamIndex: subIndex ?? -1 };
   if (audioIndex != null) body.AudioStreamIndex = audioIndex;
-  const info = await api(`/Items/${item.Id}/PlaybackInfo?userId=${user}`, { method: 'POST', body });
-  const ms = info.MediaSources[0];
+  return api(`/Items/${item.Id}/PlaybackInfo?userId=${user}`, { method: 'POST', body });
+}
+
+const get = async url => {
+  const r = await fetch(url, { headers: { Authorization: auth() }, signal: AbortSignal.timeout(180000) });
+  if (!r.ok) throw new Error(`${url.split('?')[0].slice(-60)} → ${r.status}`);
+  return r;
+};
+const lineUris = text => text.split('\n').filter(l => l && !l.startsWith('#'));
+
+async function check(item, user, variant, { audioIndex, subIndex, label }, exportDir) {
+  const name = item.Path.split('/').pop();
+  // exactly like the app (Player.swift): direct play if possible – but a chosen subtitle that isn't inside the file
+  // (Embed) needs the HLS stream
+  let info = await playbackInfo(item, user, variant, { audioIndex, subIndex, directPlay: true });
+  let ms = info.MediaSources[0];
+  const pick = m => (m.MediaStreams || []).find(s => s.Type === 'Subtitle' && s.Index === subIndex);
+  if (!ms.TranscodingUrl && subIndex != null && pick(ms) && pick(ms).DeliveryMethod !== 'Embed') {
+    info = await playbackInfo(item, user, variant, { audioIndex, subIndex, directPlay: false });
+    ms = info.MediaSources[0];
+  }
   const res = { name: label || name, variant, problems: [] };
-  const src = ms.MediaStreams || [];
-  const srcVideo = src.find(s => s.Type === 'Video');
+  const srcVideo = (ms.MediaStreams || []).find(s => s.Type === 'Video');
   const tag = `${variant}-${(label || name).replace(/[^\w.-]/g, '_')}`;
-  let streams, subOk = null;
+  const chosen = pick(ms);
+  const ex = exportDir ? `${exportDir}/${tag}` : null;
+  if (ex) fs.mkdirSync(ex, { recursive: true });
+  let streams, subOk = null, subCues = 0;
   if (!ms.TranscodingUrl) {
     // direct play: the Apple TV gets the file itself
     res.mode = 'direct play';
@@ -129,49 +150,76 @@ async function check(item, user, variant, { audioIndex, subIndex, label }) {
     if (!/mp4|mov/.test(p.format)) res.problems.push(`direct play of a ${p.format} file`);
     streams = p.streams;
     subOk = streams.some(s => s.codec_type === 'subtitle' && s.codec_name === 'mov_text');
+    if (ex) fs.copyFileSync(f, `${ex}/file.mp4`);
   } else {
     const reasons = (new URL(ms.TranscodingUrl, JF).searchParams.get('TranscodeReasons') || '').split(',').filter(Boolean);
     // like the app: a text subtitle delivered separately (ASS/SSA) is added to the stream by Rularr
-    const chosen = (ms.MediaStreams || []).find(s => s.Type === 'Subtitle' && s.Index === subIndex);
     const extSub = chosen && chosen.DeliveryMethod === 'External' && chosen.IsTextSubtitleStream;
     if (chosen && chosen.DeliveryMethod === 'Encode') res.problems.push(`subtitle ${chosen.Codec} burned in`);
     const master = abs(ms.TranscodingUrl + (extSub ? `&RularrExternalSub=${chosen.Index}` : ''), JF);
     const mu = new URL(master);
-    const m = rewriteMaster(await (await fetch(master, { headers: { Authorization: auth() } })).text(),
+    const m = rewriteMaster(await (await get(master)).text(),
                             { appleTv: true, query: mu.searchParams, itemId: (mu.pathname.match(/\/videos\/([^/]+)\//i) || [])[1] }).text;
-    const variantUri = m.split('\n').find(l => l && !l.startsWith('#'));
+    const variantUri = lineUris(m)[0];
     if (!variantUri) throw new Error('no variant in master playlist');
     const vUrl = abs(variantUri, master);
-    const pl = await (await fetch(vUrl, { headers: { Authorization: auth() } })).text();
+    const pl = await (await get(vUrl)).text();
     const init = (pl.match(/#EXT-X-MAP:URI="([^"]+)"/) || [])[1];
-    const seg = pl.split('\n').find(l => l && !l.startsWith('#'));
-    const parts = [];
-    if (init) parts.push(await fetchTo(abs(init, vUrl), `${OUT}/${tag}.init`));
-    parts.push(await fetchTo(abs(seg, vUrl), `${OUT}/${tag}.seg`));
+    // the whole stream, every segment (the clips are 6 s) – what the Apple TV would fetch
+    const segs = lineUris(pl);
+    const initBuf = init ? await fetchTo(abs(init, vUrl), `${OUT}/${tag}.init`) : Buffer.alloc(0);
+    const segBufs = [];
+    for (let k = 0; k < segs.length; k++) segBufs.push(await fetchTo(abs(segs[k], vUrl), `${OUT}/${tag}.seg${k}`));
     const f = `${OUT}/${tag}.mp4`;
-    fs.writeFileSync(f, Buffer.concat(parts));
+    fs.writeFileSync(f, Buffer.concat([initBuf, ...segBufs]));
     const p = probe(f);
     streams = p.streams;
     res.mode = reasons.some(r => /^Video|ContainerBitrate|Interlaced|RefFrames|AnamorphicVideo/.test(r)) ? 'transcode' : 'remux';
     res.reasons = reasons.join(',');
+    res.duration = Number(p.duration || 0);
     if (!/mp4|mov/.test(p.format)) res.problems.push(`stream container ${p.format}`);
     if (!init) res.problems.push('not fMP4 HLS (no EXT-X-MAP)');
-    // subtitles as a WebVTT rendition in the stream
-    const subLine = m.split('\n').find(l => l.startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES'));
+    if (res.duration && res.duration < 5) res.problems.push(`stream only ${res.duration.toFixed(1)} s of 6`);
+    // subtitles as a WebVTT rendition in the stream – every segment, with Rularr's timestamp fix
+    const subLine = m.split('\n').find(l => l.startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES') && /DEFAULT=YES/.test(l))
+                 || m.split('\n').find(l => l.startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES'));
+    let exSubs = null;
     if (subLine) {
       const subPl = abs(subLine.match(/URI="([^"]+)"/)[1], master);
-      const sp = await (await fetch(subPl, { headers: { Authorization: auth() } })).text();
-      const vttUri = sp.split('\n').find(l => l && !l.startsWith('#'));
-      const vtt = vttUri ? await (await fetch(abs(vttUri, subPl), { headers: { Authorization: auth() } })).text() : '';
-      subOk = /WEBVTT/.test(vtt) && /codec check|subtitle/i.test(vtt);
+      const sp = await (await get(subPl)).text();
+      const vtts = [];
+      for (const u of lineUris(sp)) vtts.push(fixVttTimestamps(await (await get(abs(u, subPl))).text()));
+      const all = vtts.join('\n');
+      subCues = (all.match(/-->/g) || []).length;
+      subOk = vtts.length > 0 && vtts.every(v => /^WEBVTT/.test(v.trim())) && /codec check|subtitle/i.test(all)
+              && !/MPEGTS:(?!0,)\d+/.test(all);
       if (!subOk) res.subDetail = `playlist ${subPl.split('?')[0].slice(-60)}: ${sp.slice(0, 80).replace(/\n/g, ' ')}`;
+      exSubs = { line: subLine, playlist: sp, vtts };
     } else { subOk = false; res.subDetail = `no subtitle rendition (delivery ${chosen ? chosen.DeliveryMethod : 'none'}, text ${chosen && chosen.IsTextSubtitleStream})`; }
+    if (ex) {
+      // the stream saved as static files, playlists pointing at them – served by mock-server.js for the app's test
+      if (init) fs.writeFileSync(`${ex}/init.mp4`, initBuf);
+      segBufs.forEach((b, k) => fs.writeFileSync(`${ex}/seg${k}.m4s`, b));
+      let k = 0;
+      const mainPl = pl.replace(/#EXT-X-MAP:URI="[^"]+"/, '#EXT-X-MAP:URI="init.mp4"').split('\n')
+        .map(l => (l && !l.startsWith('#') ? `seg${k++}.m4s` : l)).join('\n');
+      fs.writeFileSync(`${ex}/main.m3u8`, mainPl);
+      let master2 = m.split('\n').map(l => (l === variantUri ? 'main.m3u8' : l)).filter(l => !l.startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES')).join('\n');
+      if (exSubs) {
+        exSubs.vtts.forEach((v, j) => fs.writeFileSync(`${ex}/sub${j}.vtt`, v));
+        let j = 0;
+        fs.writeFileSync(`${ex}/subs.m3u8`, exSubs.playlist.split('\n').map(l => (l && !l.startsWith('#') ? `sub${j++}.vtt` : l)).join('\n'));
+        master2 = master2.replace('#EXTM3U', '#EXTM3U\n' + exSubs.line.replace(/URI="[^"]+"/, 'URI="subs.m3u8"').replace(/GROUP-ID="[^"]+"/, 'GROUP-ID="subs"'))
+          .replace(/SUBTITLES="[^"]+"/, 'SUBTITLES="subs"');
+      }
+      fs.writeFileSync(`${ex}/master.m3u8`, master2);
+    }
   }
   await api(`/Videos/ActiveEncodings?deviceId=${DEVICE}&playSessionId=${info.PlaySessionId}`, { method: 'DELETE' }).catch(() => {});
 
   const v = streams.find(s => s.codec_type === 'video');
   const a = streams.find(s => s.codec_type === 'audio');
-  res.out = `${v ? v.codec_name : '-'}${v && /smpte2084|arib-std-b67/.test(v.color_transfer || '') ? ' HDR' : ''} / ${a ? `${a.codec_name} ${a.channels}ch` : '-'}`;
+  res.out = `${v ? v.codec_name : '-'}${v && /smpte2084|arib-std-b67/.test(v.color_transfer || '') ? ' HDR' : ''} / ${a ? `${a.codec_name} ${a.channels}ch` : '-'}${subOk ? ' +sub' : ''}`;
   if (!v || !OK_VIDEO[variant].includes(v.codec_name)) res.problems.push(`video ${v ? v.codec_name : 'missing'} not playable`);
   if (v && v.codec_name === 'h264' && /10/.test(v.pix_fmt || '')) res.problems.push('10-bit H.264 not playable');
   if (v && v.codec_name === 'hevc' && /12|422|444/.test(v.pix_fmt || '')) res.problems.push(`HEVC ${v.pix_fmt} not playable`);
@@ -183,39 +231,66 @@ async function check(item, user, variant, { audioIndex, subIndex, label }) {
   if (want === 'copy' && !copied) res.problems.push(`video re-encoded needlessly (${res.reasons})`);
   if (want === 'copy' && v && srcVideo && v.codec_name !== srcVideo.Codec) res.problems.push(`video ${srcVideo.Codec} → ${v.codec_name}`);
   if (want === 'encode' && copied && v && srcVideo && v.codec_name === srcVideo.Codec && !OK_VIDEO[variant].includes(srcVideo.Codec)) res.problems.push('unplayable video passed through');
-  const wantAudio = e.tracks && audioIndex != null ? e.tracks[audioIndex] : e.audio;
+  const srcAudio = (ms.MediaStreams || []).find(s => s.Type === 'Audio' && s.Index === audioIndex);
+  const wantAudio = e.tracks && srcAudio ? e.tracks[(srcAudio.Codec || '').toLowerCase()] : e.audio;
   if (wantAudio && a && a.codec_name !== wantAudio) res.problems.push(`audio ${a.codec_name}, expected ${wantAudio}`);
   if (e.channels && a && a.channels < e.channels) res.problems.push(`audio ${a.channels}ch, expected ${e.channels}ch`);
   if (e.hdr && e.hdr[variant] && !/HDR/.test(res.out)) res.problems.push('HDR lost');
-  if (e.sub && !subOk) res.problems.push('subtitle missing from the stream' + (res.subDetail ? ` – ${res.subDetail}` : ''));
+  if (subIndex != null && !subOk) res.problems.push('subtitle missing from the stream' + (res.subDetail ? ` – ${res.subDetail}` : ''));
+  if (ex) {
+    // what the mock server answers for this title (Items/<id> and PlaybackInfo), and what the app's test expects
+    res.case = {
+      id: `c-${tag}`.replace(/[^\w-]/g, '-'), variant, label: label || name, dir: tag, sub: subOk, subCues,
+      out: res.out, mode: res.mode, direct: !ms.TranscodingUrl,
+      mediaStreams: (ms.MediaStreams || []).map(s => ({ Index: s.Index, Type: s.Type, Codec: s.Codec, Language: s.Language,
+        DisplayTitle: s.DisplayTitle, IsDefault: s.IsDefault, IsForced: s.IsForced, IsExternal: s.IsExternal, Channels: s.Channels,
+        VideoRangeType: s.VideoRangeType, Width: s.Width, DeliveryMethod: s.DeliveryMethod })),
+      audioIndex: audioIndex ?? null, subIndex: subIndex ?? null,
+    };
+  }
   return res;
 }
 
 (async () => {
   const { user, items } = await setup();
   const byName = Object.fromEntries(items.map(i => [i.Path.split('/').pop(), i]));
+  const rounds = Math.max(1, Number(process.env.ROUNDS || 1));
   const results = [];
-  for (const variant of ['4k', 'hd']) {
-    for (const name of Object.keys(EXPECT)) {
-      const it = byName[name];
-      if (!it) { results.push({ name, variant, problems: ['not found in the library'] }); continue; }
-      const subs = (it.MediaStreams || []).filter(s => s.Type === 'Subtitle');
-      const runs = EXPECT[name].tracks
-        ? Object.keys(EXPECT[name].tracks).map(n => ({ audioIndex: Number(n), label: `${name} [audio ${n}]` }))
-        : [{ subIndex: EXPECT[name].sub ? subs[0]?.Index : undefined }];
-      for (const r of runs) {
-        try { results.push(await check(it, user, variant, r)); }
-        catch (err) { results.push({ name: r.label || name, variant, problems: [String(err.message || err)] }); }
+  for (let round = 1; round <= rounds; round++) {
+    const exportDir = process.env.EXPORT && round === rounds ? process.env.EXPORT : null;    // save the last round
+    for (const variant of ['4k', 'hd']) {
+      for (const name of Object.keys(EXPECT)) {
+        const it = byName[name];
+        if (!it) { results.push({ round, name, variant, problems: ['not found in the library'] }); continue; }
+        // like the app: the user's language (English), a text subtitle that isn't forced
+        const subs = (it.MediaStreams || []).filter(s => s.Type === 'Subtitle');
+        const sub = subs.find(s => /^en/.test(s.Language || '') && s.IsTextSubtitleStream !== false && !s.IsForced) || subs[0];
+        const runs = EXPECT[name].tracks
+          ? (it.MediaStreams || []).filter(s => s.Type === 'Audio')
+              .map(s => ({ audioIndex: s.Index, subIndex: sub?.Index, label: `${name} [${(s.Codec || '').toLowerCase()}]` }))
+          : [{ subIndex: sub?.Index }];
+        for (const r of runs) {
+          let out;
+          try { out = await check(it, user, variant, r, exportDir); }
+          catch (err) { out = { name: r.label || name, variant, problems: [String(err.message || err)] }; }
+          out.round = round;
+          results.push(out);
+        }
       }
     }
-  }
-  const pad = (s, n) => String(s ?? '').padEnd(n);
-  console.log('\n' + pad('file', 30) + pad('box', 5) + pad('how', 13) + pad('arrives as', 22) + 'result');
-  for (const r of results) {
-    console.log(pad(r.name, 30) + pad(r.variant, 5) + pad(r.mode, 13) + pad(r.out, 22) + (r.problems.length ? '✗ ' + r.problems.join('; ') : '✓'));
+    const pad = (s, n) => String(s ?? '').padEnd(n);
+    console.log(`\n== round ${round}/${rounds}\n` + pad('file', 30) + pad('box', 5) + pad('how', 13) + pad('arrives as', 27) + 'result');
+    for (const r of results.filter(x => x.round === round)) {
+      console.log(pad(r.name, 30) + pad(r.variant, 5) + pad(r.mode, 13) + pad(r.out, 27) + (r.problems.length ? '✗ ' + r.problems.join('; ') : '✓'));
+    }
   }
   const bad = results.filter(r => r.problems.length);
   fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 2));
-  console.log(`\n${results.length - bad.length}/${results.length} OK`);
+  if (process.env.EXPORT) {
+    const cases = results.filter(r => r.round === rounds && r.case).map(r => r.case);
+    fs.writeFileSync(`${process.env.EXPORT}/cases.json`, JSON.stringify(cases, null, 1));
+    console.log(`\n${cases.length} streams saved for the app's playback test`);
+  }
+  console.log(`\n${results.length - bad.length}/${results.length} OK over ${rounds} round(s)`);
   process.exit(bad.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });

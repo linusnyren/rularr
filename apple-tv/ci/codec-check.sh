@@ -3,7 +3,9 @@
 # app's own device profile (RularrTV/Resources/DeviceProfile.json). Every answer is followed through to the stream
 # Jellyfin really sends, which ffprobe checks is something an Apple TV plays (codecs, HDR, subtitles).
 #   apple-tv/ci/codec-check.sh            needs only Docker; touches nothing outside its own containers
-# Env: JF_IMAGE (default jellyfin/jellyfin:latest), KEEP=1 to leave the containers running afterwards.
+# Env: JF_IMAGE (default jellyfin/jellyfin:latest), KEEP=1 to leave the containers running afterwards,
+#      ROUNDS (default 3) how many times every check runs, EXPORT=<dir> to save every stream exactly as the Apple TV
+#      gets it through Rularr (for the app's playback test in the tvOS simulator – see mock-server.js CODEC_DIR).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -84,6 +86,12 @@ gen m-multiaudio.mkv      $V -f lavfi -i sine=frequency=440:duration=6:sample_ra
                           $X264 -c:a:0 eac3 -c:a:1 truehd -strict -2 -c:a:2 aac \
                           -metadata:s:a:0 language=eng -metadata:s:a:1 language=eng -metadata:s:a:2 language=swe
 
+# every file without its own subtitle gets an external English one – everything is checked with subtitles on
+for f in "$WORK"/media/[vam]-*.*; do
+  case "$f" in *.srt) continue;; esac
+  printf '1\n00:00:00,500 --> 00:00:05,500\nSubtitle for %s\n' "$(basename "$f")" > "${f%.*}.en.srt"
+done
+
 echo "== Jellyfin ($JF_IMAGE)"
 docker network create "$NET" >/dev/null 2>&1 || true
 docker rm -f "$JF" >/dev/null 2>&1 || true
@@ -91,4 +99,4 @@ docker run -d --name "$JF" --network "$NET" -v "$WORK/media":/media:ro -v "$WORK
 
 echo "== checking with the app's device profile"
 docker run --rm --network "$NET" -v "$HERE":/ci:ro -v "$ROOT/apple-tv/RularrTV/Resources":/res:ro -v "$ROOT/hls.js":/rularr/hls.js:ro -v "$WORK/out":/out \
-  -e JF="http://$JF:8096" node:22-alpine sh -c 'apk add -q --no-cache ffmpeg >/dev/null && node /ci/codec-check.js'
+  -e JF="http://$JF:8096" -e ROUNDS="${ROUNDS:-3}" -e EXPORT="${EXPORT:+/export}" ${EXPORT:+-v "$EXPORT":/export} node:22-alpine sh -c 'apk add -q --no-cache ffmpeg >/dev/null && node /ci/codec-check.js'
