@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 – 2026-11-30
 
+### Share libraries with friends
 - **Share libraries with friends:** Rularr servers connect with an invite code – no domain, VPN or certificate
   authority needed (each server has its own certificate, pinned via the invite). Choose per friend which libraries
   they see; each person gets a restricted Jellyfin account with their own watch history. Friends' libraries appear
@@ -11,6 +12,10 @@
   and friends are told when it changes. CGNAT is detected and explained
 - Installer: Rularr uses host networking on Linux (sharing and DLNA casting), and Docker Desktop installs announce
   the computer's address
+
+### Also
+- Sign-in page showcase counts visits from home via your own domain as the home network
+- Admin buttons use the primary style; tidier checkboxes
 
 ## 2.1.0 – 2026-11-30
 

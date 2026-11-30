@@ -60,7 +60,7 @@ function applyConfig() {
 }
 applyConfig();
 { const save = config.save; config.save = p => { const r = save(p); applyConfig(); return r; }; }
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const createCast = require('./cast');
 
 // ---------- sessions (stored on disk so a restart doesn't sign anyone out) ----------
