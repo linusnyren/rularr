@@ -7,6 +7,11 @@
   subtitles, resume and next episode. See [docs/apple-tv.md](docs/apple-tv.md)
   - Runs on tvOS 26+: every Apple TV 4K (1st generation included) and the Apple TV HD – the player asks Rularr
     only for what the box decodes in hardware, and the TV matches each film's frame rate and HDR mode
+  - **Every format plays**: the device profile (`DeviceProfile.json`) sends H.264/HEVC/HDR untouched (MKV is only
+    repacked), converts AV1, VP9, MPEG-2, MPEG-4, 10-bit H.264 and 12-bit HEVC, and turns TrueHD/DTS/Opus/PCM into
+    Apple Lossless. Checked in CI against a real Jellyfin with test files in ~25 formats, for Apple TV 4K and HD
+  - **Audio and Subtitles menus** in the player with every track in the file; image subtitles (PGS) are burned in
+    when picked
   - Stays signed in (Keychain), says so when the server can't be reached instead of signing out, pages through
     big libraries
   - Ready for the App Store: privacy manifest, export compliance, a demo server for App Review and a checklist –
@@ -19,6 +24,8 @@
 - Installer: optional **Friends** step – paste invite codes and friends' libraries are joined at the end
 - Friends' streams also work for players without the session cookie (Apple TV app, AirPlay)
 - README rewritten around what you can do
+- **ASS/SSA subtitles are no longer burned in** (web app, AirPlay and Apple TV): delivered separately and added to
+  the HLS stream as WebVTT by Rularr – the video is copied instead of re-encoded, and HDR is kept
 - **Fixed:** adding Rularr to an existing stack with the example compose file crashed at start (`EACCES` on
   `/data`) – Docker creates `./rularr-data` as root. The image now starts as root, gives `/data` to `PUID`/`PGID`
   (default 1000) and drops to that user. The guide now has you set the network name *before* the first start

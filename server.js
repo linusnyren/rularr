@@ -11,6 +11,7 @@ const { Readable } = require('node:stream');
 
 const os = require('node:os');
 const createConfig = require('./config');
+const hls = require('./hls');
 const createAdmin = require('./admin');
 const createSubprep = require('./subprep');
 const createShowcase = require('./showcase');
@@ -211,26 +212,12 @@ async function jellyfinProxy(req, res, s, subpath, opts = {}) {
     let text = await r.text();
     const appleTv = /AppleTV|Apple TV|tvOS/i.test(req.headers['user-agent'] || '');
     if (r.ok) {
-      const lines = text.split('\n'); const out = []; let kept = 0;
-      for (let i = 0; i < lines.length; i++) {
-        if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
-          if (kept++ === 0) out.push(lines[i], lines[i + 1]);
-          i++; // skip the variant's address
-        } else if (lines[i].startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES')) {
-          if (appleTv) {
-            // AirPlay: the Apple TV fetches this playlist itself and only shows HLS subtitles. Mark the chosen one
-            // (Jellyfin sets DEFAULT=YES on it) as FORCED so it shows even when the Apple TV's own subtitle setting is off.
-            out.push(lines[i].includes('DEFAULT=YES') ? lines[i].replace('FORCED=NO', 'FORCED=YES').replace('AUTOSELECT=NO', 'AUTOSELECT=YES') : lines[i]);
-          } else {
-            // iPhone/iPad/Mac: the player shows the chosen subtitle itself as a <track> with the whole file, which
-            // Safari handles reliably (also in iPhone fullscreen). Don't let Safari auto-enable an HLS track too.
-            out.push(lines[i].replace('DEFAULT=YES', 'DEFAULT=NO').replace('FORCED=YES', 'FORCED=NO').replace('AUTOSELECT=YES', 'AUTOSELECT=NO'));
-          }
-        } else out.push(lines[i]);
-      }
-      text = out.join('\n');
-      if (kept > 1) logStream(req, s, subpath + ` (${kept - 1} SDR variants removed)`, r.status, Date.now() - t0, text.length);
-      else logStream(req, s, subpath, r.status, Date.now() - t0, text.length);
+      const q = new URL(subpath, 'http://x').searchParams;
+      const itemId = (subpath.match(/\/videos\/([^/]+)\/master\.m3u8/i) || [])[1];
+      const m = hls.rewriteMaster(text, { appleTv, query: q, itemId });
+      text = m.text;
+      const notes = [m.removed ? `${m.removed} SDR variants removed` : '', m.addedSubtitle ? 'subtitle rendition added' : ''].filter(Boolean).join(', ');
+      logStream(req, s, subpath + (notes ? ` (${notes})` : ''), r.status, Date.now() - t0, text.length);
     }
     return send(res, r.status, text, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache' });
   }

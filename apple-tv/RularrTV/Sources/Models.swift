@@ -22,9 +22,12 @@ struct MediaStream: Codable, Hashable {
     var Profile: String?
     var VideoRangeType: String?
     var Width: Int?
+    var DeliveryMethod: String?          // PlaybackInfo: Hls, External, Encode (burned in), Embed
     enum CodingKeys: String, CodingKey {
-        case Index, kind = "Type", Codec, Language, DisplayTitle, IsDefault, IsForced, IsExternal, Channels, Profile, VideoRangeType, Width
+        case Index, kind = "Type", Codec, Language, DisplayTitle, IsDefault, IsForced, IsExternal, Channels, Profile, VideoRangeType, Width, DeliveryMethod
     }
+    static let imageCodecs = ["pgssub", "pgs", "dvdsub", "dvbsub", "vobsub", "hdmv_pgs_subtitle", "dvd_subtitle"]
+    var isImageSubtitle: Bool { Self.imageCodecs.contains((Codec ?? "").lowercased()) }
 }
 
 struct MediaSource: Codable, Hashable {

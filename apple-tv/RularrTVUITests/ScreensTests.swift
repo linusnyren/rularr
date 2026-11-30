@@ -84,6 +84,10 @@ final class ScreensTests: XCTestCase {
         shot("06-player")
         sleep(4)
         shot("07-player-later")
+        // the player's controls with Rularr's Audio and Subtitles menus (every track in the file)
+        remote.press(.select); sleep(2)
+        shot("07b-player-controls")
+        remote.press(.menu); sleep(2)
         remote.press(.menu); sleep(2)
         if !app.buttons["hero-play"].exists { remote.press(.menu); sleep(2) }
 

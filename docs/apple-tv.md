@@ -30,6 +30,24 @@ models move on – the app supports both.
 | HDR | Dolby Vision 5/8, HDR10, HLG (HDR10+ as HDR10 on the 1st/2nd generation) | SDR (converted by Rularr) |
 | Audio | Dolby Atmos, Apple Lossless, AAC | the same |
 
+### Formats
+
+Everything plays – what the Apple TV can't decode is converted on the server, and nothing more than that:
+
+| In the file | What the Apple TV gets |
+|---|---|
+| H.264, HEVC (8/10-bit), HDR10, HLG, Dolby Vision 5/8 – in MP4/MOV | the file itself |
+| the same in MKV, TS, AVI | the same video, repacked into HLS (no re-encoding, HDR kept) |
+| AV1, VP9, MPEG-2, MPEG-4 (DivX/Xvid), VC-1, 10-bit H.264, 12-bit or 4:2:2 HEVC, interlaced | converted to H.264/HEVC |
+| AAC, AC-3, E-AC-3 / Dolby Atmos, FLAC, ALAC, MP3 | untouched |
+| TrueHD, DTS, DTS-HD MA, PCM, Opus, Vorbis | Apple Lossless (bit-perfect, up to 7.1) |
+| SRT, WebVTT, mov_text, ASS/SSA, external subtitle files | text subtitles in the stream (ASS without burning in) |
+| PGS, DVD and DVB subtitles | burned into the picture when you pick them |
+
+During playback, swipe down for **Audio** and **Subtitles**: every track in the file, also the ones that aren't in
+the current stream – picking one continues where you are. Every change to the app is checked against a real Jellyfin
+with test files in all these formats (`apple-tv/ci/codec-check.sh`).
+
 The app checks what the box decodes in hardware and asks Rularr only for that. Turn on *Settings → Video and
 Audio → Match Content* on the Apple TV, and the TV switches to each film's frame rate and HDR mode.
 

@@ -76,6 +76,8 @@ function streams() {
     { Index: 0, Type: 'Video', Codec: 'h264', VideoRangeType: 'SDR', Width: 1280 },
     { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'eng', Channels: 2, IsDefault: true, DisplayTitle: 'English - AAC - Stereo' },
     { Index: 2, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English', IsExternal: true },
+    { Index: 3, Type: 'Audio', Codec: 'truehd', Language: 'eng', Channels: 8, DisplayTitle: 'English - TrueHD - 7.1' },
+    { Index: 4, Type: 'Subtitle', Codec: 'PGSSUB', Language: 'swe', DisplayTitle: 'Svenska' },
   ];
 }
 

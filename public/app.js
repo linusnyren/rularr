@@ -949,6 +949,9 @@ function deviceProfile(maxBitrate) {
   // Image subtitles (PGS) are only burned in when the user picked one.
   const subs = [
     { Format: 'vtt', Method: 'Hls' },
+    // ASS/SSA can't be converted inside the stream – without these Jellyfin burns them in (a full video transcode).
+    // Delivered separately they're shown as WebVTT like every other text subtitle (and added to HLS by Rularr).
+    { Format: 'ass', Method: 'External' }, { Format: 'ssa', Method: 'External' },
     ...(burnImage ? [] : IMAGE_SUBS.map(f => ({ Format: f, Method: 'External' }))),
   ];
   const video = ['h264', ...(CAPS.hevc ? ['hevc'] : []), ...(CAPS.av1 ? ['av1'] : [])];
@@ -1125,6 +1128,8 @@ async function loadStream(startSec) {
 
   // choose subtitles
   const subStream = ms.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === P.subIndex);
+  // a text subtitle delivered separately (ASS/SSA): ask Rularr to add it to the HLS stream too, for AirPlay
+  if (ms.TranscodingUrl && subStream && subStream.DeliveryMethod === 'External' && !IMAGE_SUBS.includes((subStream.Codec || '').toLowerCase())) url += '&RularrExternalSub=' + subStream.Index;
   P.burnedSub = subStream && subStream.DeliveryMethod === 'Encode' ? subStream.Index : null;
   fillTrackMenus(ms);
 

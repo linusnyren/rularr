@@ -2,11 +2,21 @@ name: Apple TV app
 on:
   push:
     branches: [main]
-    paths: ['apple-tv/**', '.github/workflows/tvos.yml']
+    paths: ['apple-tv/**', 'hls.js', '.github/workflows/tvos.yml']
   pull_request:
-    paths: ['apple-tv/**']
+    paths: ['apple-tv/**', 'hls.js']
   workflow_dispatch:
 jobs:
+  # A real Jellyfin with generated files in ~25 formats (H.264/HEVC/HDR10/AV1/VP9/MPEG-2/MPEG-4, AAC/AC-3/E-AC-3/DTS/
+  # TrueHD/FLAC/Opus/…, SRT/ASS/mov_text/external), asked with the app's DeviceProfile.json for both an Apple TV 4K
+  # and an Apple TV HD; every stream that comes back is checked with ffprobe for what an Apple TV can play.
+  codecs:
+    name: Codecs · Jellyfin with the app's device profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: apple-tv/ci/codec-check.sh
   build:
     # newest tvOS on an Apple TV 4K, and the oldest supported tvOS (26) on a 1080p Apple TV – tvOS 26 is the last
     # release for the Apple TV 4K (1st generation, 2017) and the Apple TV HD, so this is what they run
@@ -69,7 +79,7 @@ jobs:
               for a in test.get('attachments', []):
                   # only the test's own screenshots ("01-sign-in-code" …), with clean file names
                   name = (a.get('suggestedHumanReadableName') or '').split('_0_')[0]
-                  if re.match(r'^\d\d-[\w-]+$', name) and a['exportedFileName'].endswith('.png'):
+                  if re.match(r'^\d\d[a-z]?-[\w-]+$', name) and a['exportedFileName'].endswith('.png'):
                       shutil.copy(os.path.join('raw', a['exportedFileName']), os.path.join('shots', name + '.png'))
           print(sorted(os.listdir('shots')))
           PY
