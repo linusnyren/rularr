@@ -4,3 +4,6 @@ data/
 docker-compose.yaml
 docker-compose.yml
 installer/node_modules/
+apple-tv/RularrTV.xcodeproj/
+apple-tv/build/
+apple-tv/RularrTV/Info.plist

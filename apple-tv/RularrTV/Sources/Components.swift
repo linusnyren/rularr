@@ -1,0 +1,148 @@
+import SwiftUI
+
+/// Remote image with a quiet placeholder
+struct RemoteImage: View {
+    let url: URL?
+    var contentMode: ContentMode = .fill
+
+    var body: some View {
+        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+            switch phase {
+            case .success(let img): img.resizable().aspectRatio(contentMode: contentMode)
+            default: Rectangle().fill(Color.white.opacity(0.06))
+            }
+        }
+    }
+}
+
+/// Poster card (2:3) – focusable, lifts like the system's own cards
+struct PosterCard: View {
+    @EnvironmentObject var model: AppModel
+    let item: Item
+    var width: CGFloat = 220
+
+    var body: some View {
+        NavigationLink(value: Route.item(item)) {
+            ZStack(alignment: .bottomLeading) {
+                RemoteImage(url: model.api?.poster(item))
+                    .frame(width: width, height: width * 1.5)
+                if item.progress > 0 && item.progress < 0.97 { ProgressBar(value: item.progress).padding(8) }
+                if item.UserData?.Played == true {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).padding(10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                }
+            }
+            .frame(width: width, height: width * 1.5)
+        }
+        .buttonStyle(.card)
+        .overlay(alignment: .bottom) {
+            Text(item.displayTitle).font(.caption).lineLimit(1).frame(width: width).offset(y: 40)
+        }
+        .padding(.bottom, 44)
+    }
+}
+
+/// Wide card for continue watching: plays right away
+struct WideCard: View {
+    @EnvironmentObject var model: AppModel
+    let item: Item
+    let play: (Item) -> Void
+
+    var body: some View {
+        Button { play(item) } label: {
+            ZStack(alignment: .bottomLeading) {
+                RemoteImage(url: model.api?.thumb(item)).frame(width: 440, height: 248)
+                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.displayTitle).font(.headline).lineLimit(1)
+                    if item.isEpisode {
+                        Text("S\(item.ParentIndexNumber ?? 0):E\(item.IndexNumber ?? 0) · \(item.Name)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if item.progress > 0 { ProgressBar(value: item.progress) }
+                }
+                .padding(14)
+            }
+            .frame(width: 440, height: 248)
+        }
+        .buttonStyle(.card)
+    }
+}
+
+struct ProgressBar: View {
+    let value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.25))
+                Capsule().fill(Theme.accent).frame(width: g.size.width * max(0, min(1, value)))
+            }
+        }
+        .frame(height: 6)
+    }
+}
+
+/// A titled horizontal row
+struct Row<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(title).font(.title3.bold()).padding(.leading, 90)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 40) { content() }
+                    .padding(.horizontal, 90)
+                    .padding(.vertical, 30)
+            }
+        }
+    }
+}
+
+/// A Seerr title (requestable)
+struct SeerrCard: View {
+    let item: SeerrResult
+    var width: CGFloat = 220
+
+    var body: some View {
+        NavigationLink(value: Route.seerr(item.mediaType ?? "movie", item.id)) {
+            ZStack(alignment: .topLeading) {
+                RemoteImage(url: API.tmdb(item.posterPath)).frame(width: width, height: width * 1.5)
+                if let s = item.mediaInfo?.status, s >= 2 {
+                    Text(s >= 5 ? L("Available") : L("Requested")).font(.caption2.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(s >= 5 ? Color.green : Theme.accent, in: Capsule()).foregroundStyle(.black).padding(10)
+                }
+            }
+            .frame(width: width, height: width * 1.5)
+        }
+        .buttonStyle(.card)
+        .overlay(alignment: .bottom) { Text(item.displayTitle).font(.caption).lineLimit(1).frame(width: width).offset(y: 40) }
+        .padding(.bottom, 44)
+    }
+}
+
+/// Navigation destinations
+enum Route: Hashable {
+    case item(Item)
+    case seerr(String, Int)
+    case person(String, String?)       // name, TMDb id
+}
+
+extension View {
+    /// The common navigation destinations for every tab
+    func rularrDestinations() -> some View {
+        navigationDestination(for: Route.self) { r in
+            switch r {
+            case .item(let i): DetailView(item: i)
+            case .seerr(let type, let id): SeerrDetailView(type: type, tmdbId: id)
+            case .person(let name, let tmdb): PersonView(name: name, tmdbId: tmdb)
+            }
+        }
+    }
+}
+
+func runtime(_ ticks: Int64?) -> String? {
+    guard let t = ticks, t > 0 else { return nil }
+    let m = Int(t / 600_000_000)
+    return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
+}

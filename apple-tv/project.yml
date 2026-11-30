@@ -1,0 +1,44 @@
+# Rularr for Apple TV. Generate the Xcode project with XcodeGen:  brew install xcodegen && xcodegen
+name: RularrTV
+options:
+  bundleIdPrefix: io.rularr
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "2.3.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  RularrTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: RularrTV/Sources
+      - path: RularrTV/Resources
+    info:
+      path: RularrTV/Info.plist
+      properties:
+        CFBundleDisplayName: Rularr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, sv]
+        # find Rularr on the home network (Bonjour, announced by mdns.js)
+        NSLocalNetworkUsageDescription: Rularr looks for your Rularr server on your home network.
+        NSBonjourServices: [_rularr._tcp]
+        # home servers are usually plain http on the local network (or a domain with any certificate setup)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.rularr.tv
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        GENERATE_INFOPLIST_FILE: NO

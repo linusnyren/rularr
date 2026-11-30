@@ -1,0 +1,284 @@
+import SwiftUI
+
+/// Movies and series – own libraries and friends' shared ones
+struct LibraryView: View {
+    @EnvironmentObject var model: AppModel
+    struct Lib: Hashable, Identifiable { var id: String; var name: String; var parentId: String; var type: String; var peer: String? }
+    @State private var libs: [Lib] = []
+    @State private var current: Lib?
+    @State private var items: [Item] = []
+    @State private var sort = "DateCreated"
+    @State private var loading = false
+
+    private let sorts: [(String, String)] = [("DateCreated", "Recently added"), ("SortName", "A–Z"), ("CommunityRating", "Highest rated"), ("PremiereDate", "Newest first")]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 30) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 20) {
+                            ForEach(libs) { l in
+                                Button(l.name) { current = l; Task { await load() } }.tint(current == l ? Theme.accent : nil)
+                            }
+                            Divider().frame(height: 40)
+                            ForEach(sorts, id: \.0) { s in
+                                Button(L(s.1)) { sort = s.0; Task { await load() } }.tint(sort == s.0 ? Theme.accent : nil)
+                            }
+                        }
+                        .padding(.horizontal, 90).padding(.vertical, 20)
+                    }
+                    if loading && items.isEmpty { ProgressView().frame(maxWidth: .infinity) }
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 50), count: 6), spacing: 60) {
+                        ForEach(items) { PosterCard(item: $0) }
+                    }
+                    .padding(.horizontal, 90)
+                }
+            }
+            .rularrDestinations()
+        }
+        .task { if libs.isEmpty { await loadLibs() } }
+    }
+
+    private func loadLibs() async {
+        guard let api = model.api, let me = model.me else { return }
+        var out: [Lib] = []
+        if let views = try? await api.list("/UserViews?userId=\(me.userId)", peer: nil) {
+            for v in views where ["movies", "tvshows"].contains(v.CollectionType ?? "") {
+                out.append(Lib(id: v.Id, name: v.Name, parentId: v.Id, type: v.CollectionType == "tvshows" ? "Series" : "Movie", peer: nil))
+            }
+        }
+        await model.loadPeers()
+        for p in model.peers {
+            for l in p.libraries where ["movies", "tvshows"].contains(l.CollectionType ?? "") {
+                // library ids are derived from the folder path and can be the same on two servers → key by peer too
+                out.append(Lib(id: "\(p.id):\(l.Id)", name: "\(l.Name) · \(p.name)", parentId: l.Id, type: l.CollectionType == "tvshows" ? "Series" : "Movie", peer: p.id))
+            }
+        }
+        libs = out
+        current = out.first
+        await load()
+    }
+
+    private func load() async {
+        guard let api = model.api, let me = model.me, let lib = current else { return }
+        loading = true
+        defer { loading = false }
+        let order = sort == "SortName" ? "Ascending" : "Descending"
+        items = (try? await api.items(["userId": me.userId, "ParentId": lib.parentId, "Recursive": "true", "IncludeItemTypes": lib.type,
+                                       "SortBy": sort == "SortName" ? "SortName" : "\(sort),SortName", "SortOrder": order, "Limit": "300",
+                                       "Fields": "PrimaryImageAspectRatio,ProductionYear"], peer: lib.peer)) ?? []
+    }
+}
+
+/// Search: own library, friends' libraries and everything requestable (Seerr)
+struct SearchView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var query = ""
+    @State private var mine: [Item] = []
+    @State private var friends: [(Peer, [Item])] = []
+    @State private var requestable: [SeerrResult] = []
+    @State private var task: Task<Void, Never>?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if !mine.isEmpty { Row(title: L("In the library")) { ForEach(mine) { PosterCard(item: $0) } } }
+                    ForEach(friends, id: \.0.id) { p, items in Row(title: L("At %@", p.name)) { ForEach(items) { PosterCard(item: $0) } } }
+                    if !requestable.isEmpty { Row(title: L("Available to request")) { ForEach(requestable) { SeerrCard(item: $0) } } }
+                    if query.count > 1 && mine.isEmpty && requestable.isEmpty && friends.isEmpty {
+                        Text(L("No results.")).foregroundStyle(.secondary).padding(90)
+                    }
+                }
+            }
+            .searchable(text: $query)
+            .onChange(of: query) { _, q in
+                task?.cancel()
+                task = Task { try? await Task.sleep(nanoseconds: 400_000_000); if !Task.isCancelled { await search(q) } }
+            }
+            .rularrDestinations()
+        }
+    }
+
+    private func search(_ q: String) async {
+        guard let api = model.api, let me = model.me, q.count > 1 else { mine = []; friends = []; requestable = []; return }
+        let query = ["userId": me.userId, "searchTerm": q, "IncludeItemTypes": "Movie,Series", "Recursive": "true", "Limit": "40"]
+        mine = (try? await api.items(query, peer: nil)) ?? []
+        var f: [(Peer, [Item])] = []
+        for p in model.peers { if let r = try? await api.items(query, peer: p.id), !r.isEmpty { f.append((p, r)) } }
+        friends = f
+        if model.seerr, let page: SeerrPage = try? await api.get("/api/seerr/search?" + api.qs(["query": q])) {
+            requestable = page.results.filter { $0.mediaType == "movie" || $0.mediaType == "tv" }
+        }
+    }
+}
+
+/// Seerr: popular, trending and upcoming – request with one click
+struct DiscoverView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var lists: [(String, [SeerrResult])] = []
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(lists, id: \.0) { title, items in Row(title: L(title)) { ForEach(items) { SeerrCard(item: $0) } } }
+                }
+                .padding(.vertical, 40)
+            }
+            .rularrDestinations()
+        }
+        .task { if lists.isEmpty { await load() } }
+    }
+
+    private func load() async {
+        guard let api = model.api else { return }
+        var out: [(String, [SeerrResult])] = []
+        for (key, title) in [("trending", "Trending"), ("movies", "Popular movies"), ("tv", "Popular series"), ("upcoming", "Upcoming movies")] {
+            if let p: SeerrPage = try? await api.get("/api/seerr/discover/\(key)") {
+                out.append((title, p.results.map { var r = $0; if r.mediaType == nil { r.mediaType = key == "tv" ? "tv" : "movie" }; return r }))
+            }
+        }
+        lists = out
+    }
+}
+
+/// A requestable title (Seerr)
+struct SeerrDetailView: View {
+    @EnvironmentObject var model: AppModel
+    let type: String
+    let tmdbId: Int
+    @State private var d: [String: Any] = [:]
+    @State private var status: Int?
+    @State private var message = ""
+    @State private var ratings: Ratings?
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            RemoteImage(url: API.tmdb(d["backdropPath"] as? String, size: "original")).ignoresSafeArea()
+            LinearGradient(colors: [Theme.background, Theme.background.opacity(0.6), .clear], startPoint: .bottom, endPoint: .top).ignoresSafeArea()
+            LinearGradient(colors: [Theme.background.opacity(0.9), .clear], startPoint: .leading, endPoint: .center).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 20) {
+                Text((d["title"] ?? d["name"]) as? String ?? "").font(.system(size: 60, weight: .bold))
+                Text(facts).foregroundStyle(.secondary)
+                RatingsView(ratings: ratings, tmdb: d["voteAverage"] as? Double)
+                Text(d["overview"] as? String ?? "").lineLimit(5).frame(width: 1000, alignment: .leading)
+                HStack(spacing: 24) {
+                    if let s = status, s >= 5 {
+                        Label(L("In the library"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else if let s = status, s >= 2 {
+                        Label(L("Requested"), systemImage: "clock").foregroundStyle(Theme.accent)
+                    } else {
+                        Button { Task { await request() } } label: { Label(L("Request"), systemImage: "plus") }
+                    }
+                }
+                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+            }
+            .padding(90)
+        }
+        .task { await load() }
+    }
+
+    private var facts: String {
+        let year = String(((d["releaseDate"] ?? d["firstAirDate"]) as? String ?? "").prefix(4))
+        var f = [year]
+        if let r = d["runtime"] as? Int, r > 0 { f.append("\(r / 60) h \(r % 60) min") }
+        if let n = d["numberOfSeasons"] as? Int { f.append(n == 1 ? L("1 season") : L("%d seasons", n)) }
+        f.append(type == "tv" ? L("Series") : L("Movie"))
+        return f.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+
+    private func load() async {
+        guard let api = model.api, let res = try? await api.data("/api/seerr/\(type)/\(tmdbId)"),
+              let j = try? JSONSerialization.jsonObject(with: res.0) as? [String: Any] else { return }
+        d = j
+        status = (j["mediaInfo"] as? [String: Any])?["status"] as? Int
+        let imdb = ((j["externalIds"] as? [String: Any])?["imdbId"] as? String) ?? (j["imdbId"] as? String) ?? ""
+        ratings = try? await api.get("/api/ratings?" + api.qs(["imdb": imdb, "tmdb": String(tmdbId), "type": type]))
+    }
+
+    private func request() async {
+        guard let api = model.api else { return }
+        do {
+            _ = try await api.data("/api/seerr/request", method: "POST", body: ["mediaType": type, "mediaId": tmdbId])
+            status = 2
+            message = L("Requested – it will show up in the library when it's downloaded")
+        } catch { message = error.localizedDescription }
+    }
+}
+
+/// An actor or director: what they're in, in the library and elsewhere
+struct PersonView: View {
+    @EnvironmentObject var model: AppModel
+    let name: String
+    let tmdbId: String?
+    @State private var inLibrary: [Item] = []
+    @State private var known: [SeerrResult] = []
+    @State private var bio = ""
+    @State private var photo: URL?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                HStack(alignment: .top, spacing: 50) {
+                    RemoteImage(url: photo).frame(width: 300, height: 450).clipShape(RoundedRectangle(cornerRadius: 16))
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(name).font(.system(size: 56, weight: .bold))
+                        Text(bio).lineLimit(9).foregroundStyle(.secondary).frame(width: 1100, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 90).padding(.top, 60)
+                if !inLibrary.isEmpty { Row(title: L("In your library")) { ForEach(inLibrary) { PosterCard(item: $0) } } }
+                if !known.isEmpty { Row(title: L("Known for")) { ForEach(known) { SeerrCard(item: $0) } } }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard let api = model.api, let me = model.me else { return }
+        // the person in our own Jellyfin (by name – also when coming from a friend's title)
+        let last = name.split(separator: " ").last.map(String.init) ?? name
+        struct People: Decodable { var Items: [P]; struct P: Decodable { var Id: String; var Name: String; var ProviderIds: [String: String]?; var ImageTags: [String: String]? } }
+        var tmdb = tmdbId
+        if let r: People = try? await api.get("/jf/Persons?" + api.qs(["searchTerm": last, "Limit": "20", "userId": me.userId, "Fields": "ProviderIds"])),
+           let p = r.Items.first(where: { $0.Name.folding(options: .diacriticInsensitive, locale: nil).lowercased() == name.folding(options: .diacriticInsensitive, locale: nil).lowercased() }) {
+            if tmdb == nil { tmdb = p.ProviderIds?["Tmdb"] }
+            if let t = p.ImageTags?["Primary"] { photo = api.image(p.Id, width: 600, tag: t, peer: nil) }
+            inLibrary = (try? await api.items(["userId": me.userId, "PersonIds": p.Id, "Recursive": "true", "IncludeItemTypes": "Movie,Series",
+                                              "SortBy": "ProductionYear,SortName", "SortOrder": "Descending"], peer: nil)) ?? []
+        }
+        guard model.seerr, let id = tmdb else { return }
+        if let res = try? await api.data("/api/seerr/person/\(id)"), let j = try? JSONSerialization.jsonObject(with: res.0) as? [String: Any] {
+            bio = j["biography"] as? String ?? ""
+            if photo == nil { photo = API.tmdb(j["profilePath"] as? String, size: "h632") }
+        }
+        struct Credits: Decodable { var cast: [SeerrResult]? }
+        if let c: Credits = try? await api.get("/api/seerr/person/\(id)/combined_credits") {
+            known = Array((c.cast ?? []).filter { $0.posterPath != nil }.prefix(20))
+        }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 40) {
+            Brand()
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L("Signed in as %@", model.me?.name ?? "")).font(.title3)
+                Text(model.serverURL?.absoluteString ?? "").foregroundStyle(.secondary)
+                if !model.peers.isEmpty { Text(L("Friends' libraries: %@", model.peers.map(\.name).joined(separator: ", "))).foregroundStyle(.secondary) }
+            }
+            Text(L("Settings for the server and the whole stack are in Rularr on your phone or computer.")).foregroundStyle(.secondary)
+            HStack(spacing: 30) {
+                Button(L("Sign out")) { Task { await model.signOut() } }
+                Button(L("Other server")) { Task { await model.forgetServer() } }
+            }
+        }
+        .padding(90)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
