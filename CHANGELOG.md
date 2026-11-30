@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Detail pages: IMDb, Rotten Tomatoes (critics + audience) and TMDb ratings, IMDb rating per episode, cast with
+  photos, director/writers/creator, studio/network, trailer, *Similar in your library* and *Recommended*
+- Person pages: photo, age, birthplace, biography, what they're in *in your library*, *Known for* and full
+  filmography – everything requestable from there
+- Back navigation inside the detail popup (title → actor → title); ✕ closes everything
 - Sign-in page shows your library: rotating backdrops with logos, a poster marquee and library stats (home network only by default, `LOGIN_SHOWCASE`)
 - Background subtitle preparation waits for 30 minutes without streaming before starting a new title
 - **Windows support:** `install.ps1` (PowerShell 5.1+) installs/starts Docker Desktop and runs the installer; the

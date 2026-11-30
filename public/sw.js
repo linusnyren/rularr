@@ -1,8 +1,8 @@
 // Rularr service worker – kör bara över HTTPS (krav från webbläsarna).
 // Skalet hämtas nätverk-först (så uppdateringar syns direkt), affischer cachas.
-const SHELL = 'rularr-shell-v2';
+const SHELL = 'rularr-shell-v3';
 const IMAGES = 'mh-img-v1';
-const SHELL_FILES = ['/', '/style.css', '/app.js', '/admin.js', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
+const SHELL_FILES = ['/', '/style.css', '/app.js', '/details.js', '/admin.js', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));

@@ -17,6 +17,9 @@ TV (AirPlay/DLNA) ──fetches stream──────▶│
 | `admin.js` | Admin API and protected pass-through to each service's own API |
 | `cast.js` | DLNA discovery (SSDP) and control (UPnP AV), Apple TV via Home Assistant, server-side progress reporting |
 | `subprep.js` | Background extraction of embedded subtitles |
+| `ratings.js` | IMDb ratings (daily dataset, typed arrays + binary search) and Rotten Tomatoes via Seerr |
+| `showcase.js` | Library showcase on the sign-in page |
+| `public/details.js` | Ratings, cast, crew, similar titles and person pages in the detail views |
 | `public/app.js` | The app: home, library, search, Seerr, downloads, player, casting |
 | `public/admin.js` | Settings UI with a generic JSON form builder |
 | `installer/` | Web/CLI installer: compose generator, deployment and service wiring |

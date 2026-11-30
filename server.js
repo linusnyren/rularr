@@ -14,6 +14,7 @@ const createConfig = require('./config');
 const createAdmin = require('./admin');
 const createSubprep = require('./subprep');
 const createShowcase = require('./showcase');
+const createRatings = require('./ratings');
 
 const CFG = {
   port: Number(process.env.PORT || 8585),
@@ -46,6 +47,7 @@ function applyConfig() {
     streamLog: !!e.general.streamLog,
     defaultQuality: e.general.defaultQuality || 'auto',
     loginShowcase: e.general.loginShowcase || 'lan',
+    imdbRatings: e.general.imdbRatings !== false && e.general.imdbRatings !== 'false',
     setupDone: e.setupDone,
   });
   try { CFG.castIface = process.env.CAST_IFACE || new URL(CFG.publicUrl).hostname; } catch {}
@@ -305,6 +307,17 @@ async function seerrApi(req, res, s, sub, url) {
   if (req.method === 'GET' && (m = sub.match(/^\/(movie|tv)\/(\d+)$/))) {
     return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}?language=sv`, { userId: asUser }));
   }
+  if (req.method === 'GET' && (m = sub.match(/^\/(movie|tv)\/(\d+)\/(recommendations|similar)$/))) {
+    return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}/${m[3]}?` + seerrQuery({ page: 1, language: 'sv' }), { userId: asUser }));
+  }
+  if (req.method === 'GET' && (m = sub.match(/^\/person\/(\d+)$/))) {
+    // biografin finns sällan på svenska – ta den engelska då
+    const [sv, en] = await Promise.all([seerrFetch(`/person/${m[1]}?language=sv`, { userId: asUser }), seerrFetch(`/person/${m[1]}?language=en`, { userId: asUser }).catch(() => ({}))]);
+    return send(res, 200, { ...sv, biography: sv.biography || en.biography || '', biographyLang: sv.biography ? 'sv' : 'en' });
+  }
+  if (req.method === 'GET' && (m = sub.match(/^\/person\/(\d+)\/combined_credits$/))) {
+    return send(res, 200, await seerrFetch(`/person/${m[1]}/combined_credits?language=sv`, { userId: asUser }));
+  }
   if (req.method === 'GET' && sub === '/requests') {
     const filter = q.get('mine') === '1' ? { requestedBy: await ensureSeerrUser(s) } : {};
     const fl = ['all', 'pending', 'approved', 'processing', 'available', 'unavailable', 'failed'].includes(q.get('filter')) ? q.get('filter') : 'all';
@@ -497,6 +510,7 @@ async function jfAdmin(p) {
   return r.json();
 }
 const showcase = createShowcase({ CFG, jfAdmin, send });
+const ratings = createRatings({ CFG, seerrFetch });
 let recentCache = { t: 0, data: [] };
 async function recentlyWatched() {
   if (Date.now() - recentCache.t < 60e3) return recentCache.data;
@@ -607,6 +621,7 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/seerr/')) return await seerrApi(req, res, s, p.slice('/api/seerr'.length), url);
       if (p.startsWith('/api/qbit/')) return await qbitApi(req, res, s, p.slice('/api/qbit'.length));
       if (p === '/api/activity') return await activityApi(req, res, s);
+      if (p === '/api/ratings') return await ratings.handle(req, res, url, send);
       if (p.startsWith('/api/cast/')) return await castApi(req, res, s, p.slice('/api/cast'.length), url);
       if (p === '/api/admin/subprep') return s.isAdmin ? send(res, 200, subprep.status()) : send(res, 403, { error: 'Kräver administratör' });
       if (p.startsWith('/api/admin/')) return await admin.handle(req, res, s, p.slice('/api/admin'.length), url);

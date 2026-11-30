@@ -23,6 +23,7 @@ const GENERAL = {
   publicHost: { env: 'PUBLIC_HOST', def: '', label: 'Publikt domännamn (för https och omdirigering)' },
   streamLog: { env: 'STREAM_LOG', def: true, type: 'bool', label: 'Felsökningslogg för uppspelning' },
   defaultQuality: { env: 'DEFAULT_QUALITY', def: 'auto', label: 'Standardkvalitet (auto, orig, 1080-20, 1080-12, 720-6)' },
+  imdbRatings: { env: 'IMDB_RATINGS', def: true, type: 'bool', label: 'Visa IMDb-betyg (hämtar IMDb:s fria betygsfil, ca 7 MB per dygn)' },
   loginShowcase: { env: 'LOGIN_SHOWCASE', def: 'lan', label: 'Visa biblioteket på inloggningssidan (lan = bara hemnätet, alltid, av)' },
 };
 

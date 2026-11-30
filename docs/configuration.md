@@ -29,6 +29,7 @@ A service without key/credentials is treated as switched off and its parts of th
 | `PUBLIC_HOST` | – | Your domain; plain http to it is redirected to https |
 | `STREAM_LOG` | `true` | Logs stream requests and player events (`docker logs rularr`) – handy when something doesn't play |
 | `DEFAULT_QUALITY` | `auto` | `auto`, `orig`, `1080-20`, `1080-12`, `720-6` |
+| `IMDB_RATINGS` | `true` | Show IMDb ratings (movies, series and episodes). Downloads IMDb's free ratings file (~9 MB) once a day to `/data`; uses ~15 MB of memory |
 | `LOGIN_SHOWCASE` | `lan` | Library backdrops, logos and posters on the sign-in page: `lan` (only visitors on your home network), `alltid` (everyone – reveals your library to anyone who finds the page), `av` (off) |
 | `ARR_CONFIG_DIR` | `/arr-config` | Where to look for config folders to read API keys from |
 | `DATA_DIR` | `/data` | Settings, sessions, certificates |
@@ -40,4 +41,5 @@ A service without key/credentials is treated as switched off and its parts of th
 | `config.json` | Everything set in the interface (mode 600) |
 | `sessions.json` | Signed-in devices – deleting it signs everyone out |
 | `subprep.json` | Which titles have their subtitles prepared |
+| `imdb-ratings.tsv.gz` | IMDb's ratings file, refreshed daily |
 | `certs/rularr/fullchain.pem`, `privkey.pem` | Optional TLS certificate (see [https.md](https.md)) |

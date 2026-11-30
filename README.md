@@ -31,7 +31,8 @@ A self-hosted media stack is great – until you have seven browser tabs open an
 | For everyone | For admins |
 |---|---|
 | 🎬 Cinematic home page – *Continue watching*, *New*, what the family is watching right now. Even the sign-in page shows off your library | 👥 Manage users – create, reset passwords, admin, remote access, request rights |
-| 🔎 One search for your library **and** everything you can request | ⚙️ Settings for **every** service, the important ones first, the rest searchable |
+| 🔎 One search for your library **and** everything you can request |
+| ⭐ IMDb, Rotten Tomatoes and TMDb ratings – even per episode – plus cast with photos and actor pages with their filmography | ⚙️ Settings for **every** service, the important ones first, the rest searchable |
 | ▶️ A player built for Safari: Dolby Vision, HDR10+, Dolby Atmos, lossless audio | ⚡ Quick actions – scan library, search missing, test indexers |
 | 📺 AirPlay, DLNA TVs and Apple TV casting – phone becomes the remote | ✅ Approve or decline requests right from the home page |
 | 📱 Installs as an app on iPhone and iPad | 🩺 Live status of the whole stack |
@@ -43,6 +44,10 @@ A self-hosted media stack is great – until you have seven browser tabs open an
 <p align="center">
   <img src="docs/screenshots/details.png" alt="Title details with Dolby Vision and Atmos badges" width="440">
   <img src="docs/screenshots/admin-overview.png" alt="Admin overview" width="440">
+</p>
+<p align="center">
+  <img src="docs/screenshots/cast.png" alt="Cast and similar titles" width="440">
+  <img src="docs/screenshots/person.png" alt="Actor page" width="440">
 </p>
 
 ## Quick start
@@ -135,3 +140,8 @@ runtime dependencies (Node 22 and plain HTML/CSS/JS), so getting started is quic
 ## License
 
 [MIT](LICENSE). Rularr is not affiliated with Jellyfin, Seerr, Radarr, Sonarr, Prowlarr, Bazarr or qBittorrent.
+
+IMDb ratings come from [IMDb's non-commercial datasets](https://developer.imdb.com/non-commercial-datasets/)
+(information courtesy of IMDb, used with permission for personal, non-commercial use). Rotten Tomatoes scores and
+cast/person data come through Seerr from Rotten Tomatoes and [TMDb](https://www.themoviedb.org/) – this product uses
+the TMDb API but is not endorsed or certified by TMDb.

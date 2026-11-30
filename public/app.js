@@ -465,9 +465,25 @@ function pushOverlay(name, close) {
 }
 function closeTop() { if (overlays.length) history.back(); }
 window.addEventListener('popstate', () => {
-  const o = overlays.pop();
-  if (o) o.close();
+  // tillbaka kan hoppa flera steg (t.ex. ✕ som stänger alla vyer i rutan) – stäng ner till rätt nivå
+  const target = (history.state && history.state.overlay) || 0;
+  const many = overlays.length - target > 1;
+  while (overlays.length > target) overlays.pop().close(many);
 });
+// Navigering inne i rutan: film → skådespelare → annan film … Tillbaka visar föregående vy, ✕ stänger allt.
+let modalCurrent = null;
+function navModal(reopen) {
+  if (!$('#modal').hidden && modalCurrent) {
+    const prev = modalCurrent;
+    pushOverlay('modal-back', many => { if (!many) { modalCurrent = prev; prev(); } });
+  }
+  modalCurrent = reopen;
+}
+function closeModalAll() {
+  let n = 0;
+  for (let i = overlays.length - 1; i >= 0 && overlays[i].name.startsWith('modal'); i--) n++;
+  if (n) history.go(-n);
+}
 
 function openModal(html) {
   $('#modalBody').innerHTML = html;
@@ -476,15 +492,16 @@ function openModal(html) {
   m.hidden = false;
   m.scrollTop = 0;
   document.body.style.overflow = 'hidden';
-  if (!wasOpen) pushOverlay('modal', () => { m.hidden = true; document.body.style.overflow = ''; $('#modalBody').innerHTML = ''; });
+  if (!wasOpen) pushOverlay('modal', () => { m.hidden = true; document.body.style.overflow = ''; $('#modalBody').innerHTML = ''; modalCurrent = null; });
 }
-$('#modal').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeTop(); });
+$('#modal').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModalAll(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#modal').hidden && $('#player').hidden) closeTop();
 });
 
 // ---------------- detalj: bibliotek ----------------
-async function openLibraryItem(id) {
+async function openLibraryItem(id, replay) {
+  if (!replay) navModal(() => openLibraryItem(id, true));
   openModal('<div class="hero"><div class="hero-inner"><div class="spinner"></div></div></div>');
   let item;
   try {
@@ -496,7 +513,7 @@ async function openLibraryItem(id) {
     item.ProductionYear,
     item.OfficialRating,
     item.RunTimeTicks ? fmtRuntime(item.RunTimeTicks) : '',
-    item.CommunityRating ? '★ ' + item.CommunityRating.toFixed(1).replace('.', ',') : '',
+    item.Type === 'Series' && item.ChildCount ? `${item.ChildCount} ${item.ChildCount === 1 ? 'säsong' : 'säsonger'}` : '',
     item.Type === 'Series' ? (item.Status === 'Continuing' ? 'Pågående' : 'Avslutad') : '',
   ].filter(Boolean);
   const resume = ud.PlaybackPositionTicks > 0 && item.Type === 'Movie';
@@ -507,12 +524,14 @@ async function openLibraryItem(id) {
         <div>
           <h1>${esc(item.Name)}</h1>
           <div class="facts">${facts.map(f => `<span>${esc(f)}</span>`).join('')}</div>
+          <div class="ratings" id="dRatings"></div>
           <div class="actions">
             ${item.Type === 'Movie' ? `<button class="btn btn-primary" id="dPlay">▶ ${resume ? 'Fortsätt ' + fmtClock(ud.PlaybackPositionTicks / 1e7) : 'Spela'}</button>
               ${resume ? '<button class="btn" id="dRestart">Från början</button>' : ''}` : '<button class="btn btn-primary" id="dPlayNext">▶ Spela</button>'}
             <button class="btn" id="dCast" title="Spela på tv">📺 Spela på tv</button>
             <button class="btn" id="dPlayed">${ud.Played ? '✓ Sedd' : 'Markera som sedd'}</button>
             <button class="btn" id="dFav">${ud.IsFavorite ? '♥ Favorit' : '♡ Favorit'}</button>
+            ${item.RemoteTrailers && item.RemoteTrailers[0] ? `<a class="btn" target="_blank" rel="noopener" href="${esc(item.RemoteTrailers[0].Url)}">Trailer ↗</a>` : ''}
           </div>
         </div>
       </div>
@@ -521,11 +540,14 @@ async function openLibraryItem(id) {
       ${item.Taglines && item.Taglines[0] ? `<p class="muted"><em>${esc(item.Taglines[0])}</em></p>` : ''}
       <p class="overview">${esc(item.Overview || '')}</p>
       <div class="chips">${mediaBadges(item.MediaStreams).map(b => `<span class="chip chip-av">${esc(b)}</span>`).join('')}${(item.Genres || []).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
-      ${item.People && item.People.length ? `<p class="muted" style="font-size:.88rem">Medverkande: ${esc(item.People.filter(p => p.Type === 'Actor').slice(0, 8).map(p => p.Name).join(', '))}</p>` : ''}
       ${item.Type === 'Series' ? '<div class="seasons"><div class="seg" id="seasonTabs"></div><div id="episodes" style="margin-top:12px"></div></div>' : ''}
+      <div id="dExtra"></div>
     </div>`;
   if ($('#modal').hidden) return; // stängd medan vi laddade
   $('#modalBody').innerHTML = html;
+  const pid = item.ProviderIds || {};
+  fillRatings($('#dRatings'), { imdb: pid.Imdb, tmdb: pid.Tmdb, type: item.Type === 'Series' ? 'tv' : 'movie', tmdbScore: item.CommunityRating });
+  libraryExtras(item);
 
   $('#dPlay')?.addEventListener('click', () => playItem(item.Id, { startTicks: ud.PlaybackPositionTicks }));
   $('#dRestart')?.addEventListener('click', () => playItem(item.Id, { startTicks: 0 }));
@@ -571,12 +593,13 @@ async function showSeason(seriesId, seasonId) {
   $$('#seasonTabs button').forEach(b => b.classList.toggle('on', b.dataset.id === seasonId));
   const box = $('#episodes');
   box.innerHTML = '<div class="spinner" style="margin:20px auto"></div>';
-  const d = await jf(`/Shows/${seriesId}/Episodes?${qs({ userId: uid(), seasonId, Fields: 'Overview,PrimaryImageAspectRatio,MediaStreams' })}`);
+  const d = await jf(`/Shows/${seriesId}/Episodes?${qs({ userId: uid(), seasonId, Fields: 'Overview,PrimaryImageAspectRatio,MediaStreams,ProviderIds' })}`);
   box.innerHTML = d.Items.map(ep => {
     const ud = ep.UserData || {};
     const pct = ud.PlaybackPositionTicks && ep.RunTimeTicks ? ud.PlaybackPositionTicks / ep.RunTimeTicks * 100 : 0;
     const src = ep.ImageTags && ep.ImageTags.Primary ? jfImg(ep.Id, 'Primary', 400, ep.ImageTags.Primary) : '';
-    return `<div class="ep" data-ep="${ep.Id}" data-pos="${ud.PlaybackPositionTicks || 0}">
+    const imdbId = ep.ProviderIds && ep.ProviderIds.Imdb;
+    return `<div class="ep" data-ep="${ep.Id}" data-pos="${ud.PlaybackPositionTicks || 0}" ${imdbId ? `data-imdb="${esc(imdbId)}"` : ''}>
       <div class="poster"><div class="noimg">${esc(ep.Name)}</div>${src ? `<img loading="lazy" src="${src}" alt="" onerror="this.remove()">` : ''}
         ${ud.Played ? '<span class="check-mark">✓</span>' : ''}
         ${pct ? `<div class="progress"><i style="width:${pct.toFixed(1)}%"></i></div>` : ''}
@@ -584,11 +607,12 @@ async function showSeason(seriesId, seasonId) {
       </div>
       <div style="min-width:0">
         <div class="ep-title">${ep.IndexNumber ?? ''}. ${esc(ep.Name)}</div>
-        <div class="muted" style="font-size:.8rem">${[ep.RunTimeTicks ? fmtRuntime(ep.RunTimeTicks) : '', ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString('sv-SE') : '', ...mediaBadges(ep.MediaStreams)].filter(Boolean).join(' · ')}</div>
+        <div class="muted" style="font-size:.8rem"><span class="ep-imdb" hidden></span>${[ep.RunTimeTicks ? fmtRuntime(ep.RunTimeTicks) : '', ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString('sv-SE') : '', ...mediaBadges(ep.MediaStreams)].filter(Boolean).join(' · ')}</div>
         <div class="ep-ov">${esc(ep.Overview || '')}</div>
       </div>
     </div>`;
   }).join('') || '<div class="empty">Inga avsnitt.</div>';
+  fillEpisodeRatings(box);
   box.onclick = e => {
     const ep = e.target.closest('[data-ep]');
     if (ep) playItem(ep.dataset.ep, { startTicks: Number(ep.dataset.pos) });
@@ -596,7 +620,8 @@ async function showSeason(seriesId, seasonId) {
 }
 
 // ---------------- detalj: Seerr ----------------
-async function openSeerrItem(type, tmdbId) {
+async function openSeerrItem(type, tmdbId, replay) {
+  if (!replay) navModal(() => openSeerrItem(type, tmdbId, true));
   openModal('<div class="hero"><div class="hero-inner"><div class="spinner"></div></div></div>');
   let d;
   try { d = await api(`/api/seerr/${type}/${tmdbId}`); }
@@ -609,7 +634,6 @@ async function openSeerrItem(type, tmdbId) {
     year,
     d.runtime ? `${Math.floor(d.runtime / 60) ? Math.floor(d.runtime / 60) + ' h ' : ''}${d.runtime % 60} min` : '',
     type === 'tv' && d.numberOfSeasons ? `${d.numberOfSeasons} säsonger` : '',
-    d.voteAverage ? '★ ' + d.voteAverage.toFixed(1).replace('.', ',') : '',
     type === 'tv' ? 'Serie' : 'Film',
   ].filter(Boolean);
   const inLib = mi.jellyfinMediaId && (mi.status === 5 || mi.status === 4);
@@ -637,6 +661,7 @@ async function openSeerrItem(type, tmdbId) {
         <div>
           <h1>${esc(title)}</h1>
           <div class="facts">${facts.map(f => `<span>${esc(f)}</span>`).join('')}</div>
+          <div class="ratings" id="dRatings"></div>
           ${statusLine}
           <div class="actions">
             ${inLib ? '<button class="btn btn-primary" id="sOpenLib">▶ Öppna i biblioteket</button>' : ''}
@@ -657,7 +682,10 @@ async function openSeerrItem(type, tmdbId) {
           const lbl = st === 5 ? '<span class="pill ok">Finns</span>' : st === 4 ? '<span class="pill ok">Delvis</span>' : st >= 2 ? '<span class="pill warn">Beställd</span>' : '';
           return `<label><span>${st >= 2 ? '' : `<input type="checkbox" value="${s.seasonNumber}" checked>`}${esc(s.name)} <span class="muted">${s.episodeCount} avs.</span></span>${lbl}</label>`;
         }).join('')}</div>` : ''}
+      <div id="dExtra"></div>
     </div>`;
+  fillRatings($('#dRatings'), { imdb: (d.externalIds && d.externalIds.imdbId) || d.imdbId, tmdb: tmdbId, type, tmdbScore: d.voteAverage });
+  seerrExtras(d, type);
 
   $('#sOpenLib')?.addEventListener('click', () => openLibraryItem(mi.jellyfinMediaId));
   $('#sRequest')?.addEventListener('click', async e => {
