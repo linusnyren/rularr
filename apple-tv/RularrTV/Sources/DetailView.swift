@@ -41,7 +41,7 @@ struct DetailView: View {
             }
             .padding(.bottom, 80)
         }
-        .ignoresSafeArea(edges: .top)
+        .ignoresSafeArea()
         .fullScreenCover(item: $playing) { PlayerScreen(item: $0, fromBeginning: fromStart) }
         .task { await load() }
     }
@@ -49,8 +49,8 @@ struct DetailView: View {
     private var header: some View {
         ZStack(alignment: .bottomLeading) {
             RemoteImage(url: model.api?.backdrop(it)).frame(height: 900).clipped()
-            LinearGradient(colors: [Theme.background, Theme.background.opacity(0.7), .clear], startPoint: .bottom, endPoint: .top)
-            LinearGradient(colors: [Theme.background.opacity(0.9), .clear], startPoint: .leading, endPoint: .center)
+            LinearGradient(colors: [Theme.background, Theme.background.opacity(0.4), .clear], startPoint: .bottom, endPoint: .center)
+            LinearGradient(colors: [Theme.background.opacity(0.8), .clear], startPoint: .leading, endPoint: .center)
             VStack(alignment: .leading, spacing: 18) {
                 if let logo = model.api?.logo(it) {
                     AsyncImage(url: logo) { phase in

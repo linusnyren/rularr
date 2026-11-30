@@ -29,7 +29,7 @@ struct HomeView: View {
                 }
                 .padding(.bottom, 80)
             }
-            .ignoresSafeArea(edges: .top)
+            .ignoresSafeArea()          // the banner runs edge to edge; rows pad themselves
             .rularrDestinations()
         }
         .fullScreenCover(item: $playing) { PlayerScreen(item: $0) }
@@ -73,8 +73,8 @@ struct Hero: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             RemoteImage(url: model.api?.backdrop(item)).frame(height: 820).clipped()
-            LinearGradient(colors: [Theme.background, Theme.background.opacity(0.6), .clear], startPoint: .bottom, endPoint: .top)
-            LinearGradient(colors: [Theme.background.opacity(0.85), .clear], startPoint: .leading, endPoint: .center)
+            LinearGradient(colors: [Theme.background, Theme.background.opacity(0.35), .clear], startPoint: .bottom, endPoint: .center)
+            LinearGradient(colors: [Theme.background.opacity(0.75), .clear], startPoint: .leading, endPoint: .center)
             VStack(alignment: .leading, spacing: 18) {
                 Text(item.resumeTicks > 0 ? L("CONTINUE WATCHING") : L("NEW IN THE LIBRARY"))
                     .font(.caption.bold()).tracking(3).foregroundStyle(Theme.accent)
