@@ -142,6 +142,9 @@ window.I18N_EN = {
     'Välj en sökkälla i listan.': 'Choose an indexer from the list.', 'Testa och lägg till': 'Test and add', 'Finns redan': 'Already added', 'Testar sökkällorna…': 'Testing the indexers…',
     'Inga nya sökkällor att lägga till': 'No new indexers to add', 'Alla finns redan': 'All are already added', 'öppen': 'public', 'privat': 'private', 'halvprivat': 'semi-private',
     'öppen – inget konto behövs': 'public – no account needed', 'Testar': 'Testing',
+    'I prioritetsordning – överst föredras när flera har samma utgåva. Dra för att ändra ordning. Synkas automatiskt till Radarr och Sonarr.': 'In priority order – the top one is preferred when several have the same release. Drag to reorder. Synced to Radarr and Sonarr automatically.',
+    'Spara ordning': 'Save order', 'Ångra': 'Undo', 'Dra för att ändra ordning': 'Drag to reorder', 'Flytta upp': 'Move up', 'Flytta ned': 'Move down',
+    'Ordningen sparad – synkas till Radarr och Sonarr': 'Order saved – syncing to Radarr and Sonarr',
     // genrer (Jellyfin/TMDb med svensk metadata)
     'Äventyr': 'Adventure', 'Animerat': 'Animation', 'Animation': 'Animation', 'Komedi': 'Comedy', 'Kriminal': 'Crime', 'Dokumentär': 'Documentary',
     'Familj': 'Family', 'Historia': 'History', 'Skräck': 'Horror', 'Mysterium': 'Mystery', 'Romantik': 'Romance', 'Krig': 'War', 'Västern': 'Western',
@@ -168,7 +171,7 @@ window.I18N_EN = {
     ['säsong {0}', 'season {0}'], ['{0} är beställd', '{0} has been requested'], ['{0} avs.', '{0} eps.'],
     ['Född {0} ({1} år)', 'Born {0} (age {1})'], ['Född {0}', 'Born {0}'], ['Död {0} ({1} år)', 'Died {0} (aged {1})'], ['Död {0}', 'Died {0}'],
     ['som {0}', 'as {0}'], ['{0} röster på IMDb', '{0} votes on IMDb'], ['Kritikerna på Rotten Tomatoes – {0}', 'Critics on Rotten Tomatoes – {0}'],
-    ['Kunde inte öppna: {0}', "Couldn't open: {0}"], ['Kunde inte hämta: {0}', "Couldn't load: {0}"], ['Kunde inte beställa: {0}', "Couldn't request: {0}"],
+    ['Kunde inte spara: {0}', "Couldn't save: {0}"], ['Kunde inte öppna: {0}', "Couldn't open: {0}"], ['Kunde inte hämta: {0}', "Couldn't load: {0}"], ['Kunde inte beställa: {0}', "Couldn't request: {0}"],
     ['Kunde inte spela: {0}', "Couldn't play: {0}"], ['Kunde inte söka: {0}', "Couldn't search: {0}"], ['Kunde inte byta: {0}', "Couldn't switch: {0}"],
     ['Kunde inte casta: {0}', "Couldn't cast: {0}"], ['Kunde inte hämta beställningar: {0}', "Couldn't load requests: {0}"],
     ['Kunde inte hämta biblioteket: {0}', "Couldn't load the library: {0}"], ['Fel: {0}', 'Error: {0}'], ['Fel {0}', 'Error {0}'],

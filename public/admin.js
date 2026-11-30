@@ -397,24 +397,72 @@ const ADMIN_VIEWS = {
     c.insertAdjacentHTML('beforeend', `<div class="adm-actions">${actionButtons('prowlarr')}</div>`);
     const card = document.createElement('section');
     card.className = 'adm-card';
-    card.innerHTML = '<div class="adm-card-head"><h3>Indexerare</h3><p class="muted">Synkas automatiskt till Radarr och Sonarr</p></div><div class="adm-card-body"><div class="spinner sm"></div></div>';
+    card.innerHTML = `<div class="adm-card-head"><h3>Indexerare</h3><p class="muted">I prioritetsordning – överst föredras när flera har samma utgåva. Dra för att ändra ordning. Synkas automatiskt till Radarr och Sonarr.</p></div>
+      <div class="adm-card-body"><div class="spinner sm"></div></div>
+      <div class="adm-actions" id="prioBar" hidden><button class="btn primary" id="prioSave">Spara ordning</button><button class="btn ghost" id="prioReset">Ångra</button><span class="muted small" id="prioMsg"></span></div>`;
     c.appendChild(card);
     const [idx, status] = await Promise.all([svc('prowlarr', '/indexer'), svc('prowlarr', '/indexerstatus').catch(() => [])]);
     const failing = new Set(status.map(s => s.indexerId));
-    card.querySelector('.adm-card-body').innerHTML = idx.map(i => `<div class="list-row" data-id="${i.id}">
-      <span class="dot ${failing.has(i.id) ? 'bad' : i.enable ? 'ok' : ''}"></span><b>${esc(i.name)}</b><span class="muted small">${esc(i.protocol)} · ${esc(i.privacy || '')}</span>
-      <button class="btn ghost sm" data-itest>Testa</button><button class="btn ghost sm" data-idel title="Ta bort">✕</button><input type="checkbox" class="switch" data-ien ${i.enable ? 'checked' : ''} title="På/av"></div>`).join('') || '<div class="empty">Inga indexerare</div>';
+    // Prowlarr priority: 1–50, lower wins (Radarr/Sonarr use it as tie-breaker between equal releases)
+    idx.sort((a, b) => (a.priority ?? 25) - (b.priority ?? 25) || a.name.localeCompare(b.name));
+    const body = card.querySelector('.adm-card-body');
+    const renderList = () => {
+      body.innerHTML = idx.map((i, n) => `<div class="list-row prio-row" data-id="${i.id}" draggable="true">
+        <span class="prio-handle" title="Dra för att ändra ordning" aria-hidden="true">⠿</span><span class="prio-n">${n + 1}</span>
+        <span class="dot ${failing.has(i.id) ? 'bad' : i.enable ? 'ok' : ''}"></span><b>${esc(i.name)}</b><span class="muted small">${esc(i.protocol)} · ${esc(i.privacy || '')}</span>
+        <span class="prio-move"><button class="btn ghost sm" data-up ${n === 0 ? 'disabled' : ''} title="Upp" aria-label="Flytta upp">↑</button><button class="btn ghost sm" data-down ${n === idx.length - 1 ? 'disabled' : ''} title="Ned" aria-label="Flytta ned">↓</button></span>
+        <button class="btn ghost sm" data-itest>Testa</button><button class="btn ghost sm" data-idel title="Ta bort">✕</button><input type="checkbox" class="switch" data-ien ${i.enable ? 'checked' : ''} title="På/av"></div>`).join('') || '<div class="empty">Inga indexerare</div>';
+    };
+    renderList();
+    const original = idx.map(i => i.id);
+    const changed = () => { $('#prioBar').hidden = idx.map(i => i.id).join() === original.join(); };
+    const move = (from, to) => { if (to < 0 || to >= idx.length || from === to) return; idx.splice(to, 0, idx.splice(from, 1)[0]); renderList(); changed(); };
+    body.addEventListener('click', e => {
+      const row = e.target.closest('[data-id]'); if (!row) return;
+      const n = idx.findIndex(x => x.id == row.dataset.id);
+      if (e.target.matches('[data-up]')) move(n, n - 1);
+      if (e.target.matches('[data-down]')) move(n, n + 1);
+    });
+    let dragFrom = -1;
+    body.addEventListener('dragstart', e => { const row = e.target.closest('[data-id]'); dragFrom = idx.findIndex(x => x.id == row.dataset.id); row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+    body.addEventListener('dragend', e => { e.target.closest('[data-id]')?.classList.remove('dragging'); });
+    body.addEventListener('dragover', e => { if (dragFrom >= 0) e.preventDefault(); });
+    body.addEventListener('drop', e => {
+      e.preventDefault();
+      const row = e.target.closest('[data-id]'); if (!row || dragFrom < 0) return;
+      move(dragFrom, idx.findIndex(x => x.id == row.dataset.id)); dragFrom = -1;
+    });
+    card.querySelector('#prioReset').addEventListener('click', () => { idx.sort((a, b) => original.indexOf(a.id) - original.indexOf(b.id)); renderList(); changed(); });
+    card.querySelector('#prioSave').addEventListener('click', async e => {
+      e.target.disabled = true; $('#prioMsg').textContent = 'Sparar…';
+      try {
+        // spread the order over Prowlarr's 1–50 range; only save the ones that changed
+        // forceSave: Prowlarr otherwise re-tests each indexer on save, and one that's down at the moment would fail
+        const failed = [];
+        for (const [n, i] of idx.entries()) {
+          const p = Math.min(50, n + 1);
+          if (i.priority === p) continue;
+          try { await svc('prowlarr', `/indexer/${i.id}?forceSave=true`, { method: 'PUT', body: { ...i, priority: p } }); i.priority = p; }
+          catch { failed.push(i.name); }
+        }
+        if (failed.length) throw new Error('Kunde inte spara: ' + failed.join(', '));
+        await svc('prowlarr', '/command', { method: 'POST', body: { name: 'ApplicationIndexerSync' } }).catch(() => {});
+        original.splice(0, original.length, ...idx.map(i => i.id)); changed();
+        toast('Ordningen sparad – synkas till Radarr och Sonarr');
+      } catch (err) { toast(err.message, true); }
+      e.target.disabled = false; $('#prioMsg').textContent = '';
+    });
     card.addEventListener('change', async e => {
       if (!e.target.matches('[data-ien]')) return;
       const row = e.target.closest('[data-id]'); const i = idx.find(x => x.id == row.dataset.id);
-      try { await svc('prowlarr', `/indexer/${i.id}`, { method: 'PUT', body: { ...i, enable: e.target.checked } }); i.enable = e.target.checked; toast(`${i.name}: ${i.enable ? 'på' : 'av'}`); }
+      try { await svc('prowlarr', `/indexer/${i.id}?forceSave=true`, { method: 'PUT', body: { ...i, enable: e.target.checked } }); i.enable = e.target.checked; toast(`${i.name}: ${i.enable ? 'på' : 'av'}`); }
       catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
     });
     card.addEventListener('click', async e => {
       if (e.target.matches('[data-idel]')) {
         const row = e.target.closest('[data-id]'); const i = idx.find(x => x.id == row.dataset.id);
         if (!confirm(`Ta bort ${i.name} från Prowlarr (och Radarr/Sonarr)?`)) return;
-        try { await svc('prowlarr', `/indexer/${i.id}`, { method: 'DELETE' }); row.remove(); toast(`${i.name} borttagen`); } catch (err) { toast(err.message, true); }
+        try { await svc('prowlarr', `/indexer/${i.id}`, { method: 'DELETE' }); idx.splice(idx.indexOf(i), 1); row.remove(); toast(`${i.name} borttagen`); } catch (err) { toast(err.message, true); }
         return;
       }
       if (!e.target.matches('[data-itest]')) return;

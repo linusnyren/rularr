@@ -188,13 +188,14 @@ module.exports = async function wire(a, ctx, log) {
       const existing = new Set((await http(B + '/indexer', { headers: H })).json.map(i => i.name));
       const profile = ((await http(B + '/appprofile', { headers: H })).json[0] || {}).id || 1;
       const fsTag = on('flaresolverr') ? ((await http(B + '/tag', { headers: H })).json.find(t => t.label === 'flaresolverr') || {}).id : null;
-      const build = (def, values = {}) => {
+      // priority (Prowlarr 1–50, lower wins): private indexers first, then the public ones
+      const build = (def, values = {}, priority = 25) => {
         const s = JSON.parse(JSON.stringify(def));
         for (const f of s.fields) {
           if (f.name in values) f.value = values[f.name];
           else if (f.name === 'baseUrl' && f.value == null && f.selectOptions && f.selectOptions[0]) f.value = f.selectOptions[0].value;
         }
-        return { ...s, name: def.name, enable: true, appProfileId: profile, priority: 25, tags: fsTag != null && CLOUDFLARE.has(def.name) ? [fsTag] : [] };
+        return { ...s, name: def.name, enable: true, appProfileId: profile, priority, tags: fsTag != null && CLOUDFLARE.has(def.name) ? [fsTag] : [] };
       };
       const added = [], skipped = [];
       if (idx.public) {
@@ -207,15 +208,15 @@ module.exports = async function wire(a, ctx, log) {
           catch { skipped.push(name); }
         }));
       }
-      for (const p of idx.private || []) {
+      for (const [n, p] of (idx.private || []).entries()) {
         const def = schema.find(s => s.name.toLowerCase() === String(p.name).toLowerCase());
         if (!def) { result.manual.push(`Prowlarr: hittade ingen sökkälla som heter ${p.name}`); continue; }
         if (existing.has(def.name)) continue;
-        try { await http(B + '/indexer', { method: 'POST', headers: H, body: build(def, p.fields), timeout: 90000 }); added.push(def.name); }
+        try { await http(B + '/indexer', { method: 'POST', headers: H, body: build(def, p.fields, 5 + n), timeout: 90000 }); added.push(def.name); }
         catch (e) {
           const raw = (e.json && Array.isArray(e.json) && e.json[0] && e.json[0].errorMessage) || e.message.slice(0, 160);
           const msg = raw.split(/Error:\s*/).filter(Boolean).pop().trim() || raw;   // "… Error: Error: Invalid Username/password" → det viktiga
-          try { await http(B + '/indexer?forceSave=true', { method: 'POST', headers: H, body: { ...build(def, p.fields), enable: false }, timeout: 30000 }); } catch {}
+          try { await http(B + '/indexer?forceSave=true', { method: 'POST', headers: H, body: { ...build(def, p.fields, 5 + n), enable: false }, timeout: 30000 }); } catch {}
           result.manual.push(`${def.name}: ${msg} – rätta uppgifterna i Prowlarr (sökkällan är sparad men avstängd)`);
         }
       }

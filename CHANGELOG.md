@@ -9,6 +9,7 @@
   asks for an earlier segment
 - Subtitle preparation runs at night only, so it never competes with someone watching
 - Playback log kept in `/data/logs/playback.log`
+- Indexer priority list in Admin → Prowlarr (drag or arrows); the installer puts private indexers ahead of public ones
 
 - **English** everywhere – app, admin, installer (web and terminal) and install scripts. Picked from the browser/computer
   language, changeable per user; dates and numbers follow it, Seerr content comes in that language, and the installer

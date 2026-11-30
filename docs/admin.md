@@ -10,7 +10,7 @@ Open **⚙︎ Settings** in the user menu. Only Jellyfin administrators see it, 
 | Jellyfin | Hardware acceleration, HEVC encoding, tone mapping, server name, metadata language … and every other server setting |
 | Seerr | Pending requests (approve/decline), title, region, what to hide … |
 | Radarr / Sonarr | Root folders, quality profiles, download clients on/off, indexers, media management, naming, indexing, downloads, UI |
-| Prowlarr | Indexers on/off, test, remove; **add indexers** – the public set in one click, or search all of Prowlarr's indexers and fill in your details for private ones (validated before saving) |
+| Prowlarr | **Priority list** – drag (or ↑/↓) to order indexers, the top one is preferred when several have the same release (synced to Radarr/Sonarr as indexer priority); indexers on/off, test, remove; **add indexers** – the public set in one click, or search all of Prowlarr's indexers and fill in your details for private ones (validated before saving) |
 | Bazarr | Providers, embedded subtitle handling, upgrades, scores … all general settings |
 | qBittorrent | Speed limits, alternative speed, queues, seeding limits … all 240 preferences |
 
