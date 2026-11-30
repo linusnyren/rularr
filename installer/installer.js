@@ -112,6 +112,13 @@ async function cli() {
       a.indexers.private.push({ name: def.name, fields });
     }
   }
+  say('\nVänners bibliotek – har en vän med Rularr skickat en inbjudan?');
+  for (;;) {
+    const code = await ask('Inbjudan (rularr1:…, tomt = klar)', '');
+    if (!code) break;
+    if (!code.startsWith('rularr1:')) { say('  Det där ser inte ut som en Rularr-inbjudan – den börjar med rularr1:'); continue; }
+    a.friends.push(code);
+  }
   const errors = validate(a);
   if (errors.length) { console.log('\n❌ ' + errors.map(t).join('\n❌ ')); process.exit(1); }
   if (!(await yes('\nInstallera nu?', true))) process.exit(0);
@@ -134,7 +141,8 @@ function web() {
       if (running) return json(409, { error: 'Installationen pågår redan' });
       let body = ''; for await (const c of req) body += c;
       const { a } = baseAnswers(); const inp = JSON.parse(body || '{}');
-      const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, indexers: { ...a.indexers, ...(inp.indexers || {}) }, hwaccel: a.hwaccel, configVolumes: a.configVolumes, hostNetwork: a.hostNetwork, hostIp: a.hostIp };
+      if (inp.friends && !Array.isArray(inp.friends)) inp.friends = [];
+    const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, indexers: { ...a.indexers, ...(inp.indexers || {}) }, hwaccel: a.hwaccel, configVolumes: a.configVolumes, hostNetwork: a.hostNetwork, hostIp: a.hostIp };
       if (process.env.RULARR_DIR) { ans.installDir = process.env.RULARR_DIR; ans.hostDir = a.hostDir; } // the folder is mounted – must not change here
       const errors = validate(ans);
       if (errors.length) return json(400, { errors });

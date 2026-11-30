@@ -240,6 +240,13 @@ $('#setupForm').addEventListener('submit', async e => {
 });
 $('#userBtn').addEventListener('click', e => { e.stopPropagation(); $('#userMenu').hidden = !$('#userMenu').hidden; });
 document.addEventListener('click', () => { $('#userMenu').hidden = true; });
+// Apple TV app: approve the code the TV shows (Jellyfin Quick Connect, see tv.js)
+$('#tvBtn').addEventListener('click', async () => {
+  const code = prompt('Skriv koden som visas på tv:n');
+  if (!code) return;
+  try { await api('/api/tv/approve', { method: 'POST', body: { code } }); toast('Klart – tv:n loggas in nu'); }
+  catch (e) { toast(e.message, true); }
+});
 $('#langSel').value = window.LANG_PREF || 'auto';
 $('#langSel').addEventListener('change', e => setLanguage(e.target.value));
 $('#langSel').addEventListener('click', e => e.stopPropagation());

@@ -8,7 +8,7 @@ LABEL org.opencontainers.image.title="Rularr" \
       org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 ENV NODE_ENV=production PORT=8585 DATA_DIR=/data
-COPY server.js cast.js config.js admin.js subprep.js showcase.js ratings.js fed.js upnp.js ./
+COPY server.js cast.js config.js admin.js subprep.js showcase.js ratings.js fed.js upnp.js tv.js mdns.js ./
 COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node

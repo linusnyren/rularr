@@ -94,7 +94,7 @@ function getSession(req) {
 }
 
 function jfAuthHeader(s) {
-  const parts = [`Client="Rularr"`, `Device="Rularr Web"`, `DeviceId="${s ? s.deviceId : 'rularr-login'}"`, `Version="${VERSION}"`];
+  const parts = [`Client="${(s && s.client) || 'Rularr'}"`, `Device="${(s && s.device) || 'Rularr Web'}"`, `DeviceId="${s ? s.deviceId : 'rularr-login'}"`, `Version="${VERSION}"`];
   if (s && s.token) parts.push(`Token="${s.token}"`);
   return 'MediaBrowser ' + parts.join(', ');
 }
@@ -465,11 +465,16 @@ async function login(req, res) {
     return send(res, 401, { error: 'Fel användarnamn eller lösenord' });
   }
   loginAttempts.delete(ip);
-  const d = await r.json();
+  const client = /^Rularr TV$/.test(b.client || '') ? 'Rularr TV' : undefined;
+  return createSession(req, res, await r.json(), { deviceId, device: client ? String(b.device || 'Apple TV').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40) : undefined, client });
+}
+// a Jellyfin authentication result → Rularr session + cookie (sign-in and TV pairing)
+async function createSession(req, res, d, { deviceId, device, client } = {}) {
   const s = {
     token: d.AccessToken, userId: d.User.Id, name: d.User.Name,
     isAdmin: !!(d.User.Policy && d.User.Policy.IsAdministrator),
-    serverId: d.ServerId, deviceId, created: Date.now(), seerrUserId: null,
+    serverId: d.ServerId, deviceId: deviceId || d.SessionInfo?.DeviceId, created: Date.now(), seerrUserId: null,
+    ...(device ? { device } : {}), ...(client ? { client } : {}),
   };
   try { s.seerrUserId = await findSeerrUser(s.userId); } catch { /* Seerr down — try later */ }
   if (s.isAdmin && !CFG.jellyfinKey) {
@@ -549,6 +554,8 @@ async function jfAdmin(p) {
 }
 const showcase = createShowcase({ CFG, jfAdmin, send });
 const ratings = createRatings({ CFG, seerrFetch });
+const createTv = require('./tv');
+const tv = createTv({ CFG, send, readJson, createSession, VERSION });
 let recentCache = { t: 0, data: [] };
 async function recentlyWatched() {
   if (Date.now() - recentCache.t < 60e3) return recentCache.data;
@@ -614,6 +621,15 @@ async function upnpTick() {
   fed.announce();
 }
 setTimeout(upnpTick, 15e3);
+// Bonjour: the Apple TV app finds Rularr on the home network
+const mdns = require('./mdns')({
+  getInfo: () => {
+    const lan = fed.lanAddr() || {};
+    return { name: fed.myName ? fed.myName() : 'Rularr', host: `rularr-${(os.hostname() || 'server').replace(/[^a-z0-9-]/gi, '').toLowerCase()}`, ip: lan.host || '', port: lan.port || CFG.port, txt: { v: VERSION, url: lan.host ? `http://${lan.host}:${lan.port}` : '' } };
+  },
+});
+mdns.start();
+setInterval(() => mdns.announce(), 10 * 60e3);
 setInterval(upnpTick, 30 * 60e3);
 
 // ---------- casting ----------
@@ -659,6 +675,7 @@ const server = http.createServer(async (req, res) => {
       return await fed.handlePeer(req, res, p);
     }
     if (p === '/api/login' && req.method === 'POST') return await login(req, res);
+    if (p === '/api/tv/pair' || /^\/api\/tv\/pair\/[0-9a-f]{32}$/.test(p)) return await tv.handle(req, res, p.slice('/api/tv'.length), null);
     if (p === '/api/logout' && req.method === 'POST') return await logout(req, res);
 
     if (p.startsWith('/api/') || p.startsWith('/jf/') || p.startsWith('/peer/')) {
@@ -668,6 +685,7 @@ const server = http.createServer(async (req, res) => {
       if (!s && /^\/(jf|peer\/[\w-]+\/jf)\/videos\//i.test(p)) {
         const t = url.searchParams.get('ApiKey') || url.searchParams.get('api_key') || url.searchParams.get('apiKey');
         if (t) for (const v of sessions.values()) if (v.token === t) { s = v; break; }
+        if (!s && t && p.startsWith('/peer/')) s = fed.sessionForStreamKey(t);
       }
       if (!s) return send(res, 401, { error: 'Inte inloggad' });
       if (p === '/api/me') return send(res, 200, publicUser(s));
@@ -679,6 +697,7 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/jf/')) return await jellyfinProxy(req, res, s, req.url.slice(3));
       let pm;
       if ((pm = req.url.match(/^\/peer\/([\w-]+)\/jf(\/.*)$/))) return await fed.proxyToPeer(req, res, s, pm[1], pm[2]);
+      if (p === '/api/tv/approve') return await tv.handle(req, res, '/approve', s);
       if (p.startsWith('/api/fed/admin/')) return await fed.handleAdmin(req, res, s, p.slice('/api/fed/admin'.length));
       if (p.startsWith('/api/fed/')) return await fed.handleUser(req, res, s, p.slice('/api/fed'.length));
       if (p.startsWith('/api/seerr/')) return await seerrApi(req, res, s, p.slice('/api/seerr'.length), url);

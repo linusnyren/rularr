@@ -141,7 +141,9 @@ async function deploy(a, log) {
   const readConfig = (id, rel) => vol
     ? execFileSync('docker', ['run', '--rm', '-v', `${volName(id)}:/c:ro`, 'alpine:3.20', 'cat', `/c/${rel}`], { stdio: ['ignore', 'pipe', 'ignore'] }).toString()
     : fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8');
-  const result = await wire(a, { dir, qbHost: g.qbHost, on, base, readConfig }, log);
+  // Rularr itself: on the host network (Linux) via the computer's address, otherwise inside the stack network
+  const rularrUrl = a.hostNetwork ? `http://${a.hostIp || '127.0.0.1'}:${g.ports.rularr}` : base('rularr');
+  const result = await wire(a, { dir, qbHost: g.qbHost, on, base, readConfig, rularrUrl }, log);
   if (env.inContainer) { try { execFileSync('docker', ['network', 'disconnect', `${a.project}_default`, os.hostname()], { stdio: 'pipe' }); } catch {} }
   return { ...result, ports: g.ports, qbitPassword: a.qbitPassword !== a.password ? a.qbitPassword : null };
 }

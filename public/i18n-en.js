@@ -145,6 +145,9 @@ window.I18N_EN = {
     'I prioritetsordning – överst föredras när flera har samma utgåva. Dra för att ändra ordning. Synkas automatiskt till Radarr och Sonarr.': 'In priority order – the top one is preferred when several have the same release. Drag to reorder. Synced to Radarr and Sonarr automatically.',
     'Spara ordning': 'Save order', 'Ångra': 'Undo', 'Dra för att ändra ordning': 'Drag to reorder', 'Flytta upp': 'Move up', 'Flytta ned': 'Move down',
     'Ordningen sparad – synkas till Radarr och Sonarr': 'Order saved – syncing to Radarr and Sonarr',
+    '📺 Logga in på TV': '📺 Sign in on TV', 'Skriv koden som visas på tv:n': 'Enter the code shown on the TV',
+    'Klart – tv:n loggas in nu': 'Done – the TV is signing in now', 'Fel eller gammal kod – kontrollera koden på tv:n': 'Wrong or expired code – check the code on the TV',
+    'Snabbinloggning (Quick Connect) är avstängd i Jellyfin': 'Quick Connect is turned off in Jellyfin', 'koden har gått ut': 'the code has expired',
     // sharing
     'Delning': 'Sharing', 'Din server': 'Your server', 'Namn som vännerna ser': 'Name your friends see',
     'Dela bibliotek med vänner som också har Rularr. De ser bara det du väljer, med egna konton och egen tittarhistorik hos dig, och strömmen krypteras hela vägen.': 'Share libraries with friends who also run Rularr. They only see what you choose, with their own accounts and watch history on your server, and the stream is encrypted all the way.',

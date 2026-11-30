@@ -12,7 +12,7 @@ jobs:
         with: { node-version: 22 }
       - name: Syntax
         run: |
-          for f in server.js cast.js config.js admin.js subprep.js showcase.js ratings.js fed.js upnp.js public/*.js installer/*.js installer/lib/*.js installer/web/*.js; do node --check "$f"; done
+          for f in server.js cast.js config.js admin.js subprep.js showcase.js ratings.js fed.js upnp.js tv.js mdns.js public/*.js installer/*.js installer/lib/*.js installer/web/*.js; do node --check "$f"; done
       - name: Shell
         run: bash -n install.sh && bash -n extras/certbot/certs.sh
       - name: PowerShell (install.ps1)

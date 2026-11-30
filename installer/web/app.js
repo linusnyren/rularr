@@ -4,7 +4,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 let D, step = 0;
 let IDX = [];                 // private indexers from Prowlarr's definitions (indexers.json)
 const privIdx = [];           // [{ name, fields: { name: value } }]
-const LAST = 5, REVIEW = 4, INDEXERS = 3;
+const LAST = 6, REVIEW = 5, FRIENDS = 4, INDEXERS = 3;
+const friendCodes = () => ($('#friendCodes').value || '').split(/\s+/).map(s => s.trim()).filter(s => s.startsWith('rularr1:'));
 
 async function init() {
   D = await (await fetch('/api/defaults')).json();
@@ -38,6 +39,7 @@ function answers() {
     username: $('#username').value.trim(), password: $('#password').value,
     vpn: { enabled: $('#vpnOn').checked, provider: $('#vpnProvider').value.trim(), privateKey: $('#vpnKey').value.trim(), addresses: $('#vpnAddr').value.trim(), countries: $('#vpnCountry').value.trim() },
     lang: window.LANG || 'sv', region: (/[-_]([A-Za-z]{2})$/.exec(navigator.language || '') || [])[1] || (window.LANG === 'en' ? 'US' : 'SE'),
+    friends: friendCodes(),
     indexers: { public: $('#pubIdx').checked, private: privIdx.map(p => ({ name: p.name, fields: { ...p.fields } })) },
   };
 }
@@ -51,6 +53,7 @@ function check(s) {
     if (a.password !== $('#password2').value) return 'Lösenorden är inte lika';
     if (a.vpn.enabled && (!a.vpn.privateKey || !a.vpn.addresses)) return 'VPN: fyll i nyckel och adress';
   }
+  if (s === FRIENDS && ($('#friendCodes').value || '').trim() && !friendCodes().length) return 'Det där ser inte ut som en Rularr-inbjudan – den börjar med rularr1:';
   if (s === INDEXERS) {
     const empty = privIdx.find(p => !Object.values(p.fields).some(v => String(v).trim()));
     if (empty) return `${empty.name}: fyll i dina uppgifter, eller ta bort den`;
@@ -78,6 +81,7 @@ function review() {
     <div><span>Konto</span><b>${esc(a.username)}</b></div>
     <div><span>VPN</span><b>${a.vpn.enabled ? esc(a.vpn.provider) + ' (' + esc(a.vpn.countries) + ')' : 'Nej'}</b></div>
     ${a.services.prowlarr ? `<div><span>Sökkällor</span><b>${esc([a.indexers.public ? (window.T || String)('Öppna') : '', ...a.indexers.private.map(p => p.name)].filter(Boolean).join(', ') || 'Inga – läggs till senare i Prowlarr')}</b></div>` : ''}
+    <div><span>Vänners bibliotek</span><b>${a.friends.length ? a.friends.length + ' ' + (a.friends.length === 1 ? 'inbjudan' : 'inbjudningar') : 'Nej'}</b></div>
     <div><span>Hårdvaruacceleration</span><b>${D.env.dri ? 'Ja' : 'Nej'}</b></div>`;
   $('#errors').textContent = '';
 }
@@ -86,7 +90,7 @@ $('#next').addEventListener('click', async () => {
   const err = check(step);
   if (err) return alert(err);
   const prowlarrOn = () => { const i = document.querySelector('[data-svc="prowlarr"]'); return !i || i.checked; };
-  if (step === INDEXERS - 1 && !prowlarrOn()) return show(REVIEW);   // no indexers without Prowlarr
+  if (step === INDEXERS - 1 && !prowlarrOn()) return show(FRIENDS);   // no indexers without Prowlarr
   if (step < REVIEW) return show(step + 1);
   const r = await fetch('/api/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answers()) });
   if (!r.ok) { const j = await r.json(); $('#errors').innerHTML = (j.errors || [j.error]).map(e => `<div>✗ ${esc(e)}</div>`).join(''); return; }
@@ -94,7 +98,7 @@ $('#next').addEventListener('click', async () => {
 });
 $('#back').addEventListener('click', () => {
   const i = document.querySelector('[data-svc="prowlarr"]');
-  show(step === REVIEW && i && !i.checked ? INDEXERS - 1 : step - 1);
+  show(step === FRIENDS && i && !i.checked ? INDEXERS - 1 : step - 1);
 });
 
 // ---- private indexers
@@ -122,7 +126,7 @@ $('#idxPrivate').addEventListener('input', e => { const t = e.target; if (t.data
 $('#idxPrivate').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { privIdx.splice(Number(b.dataset.rm), 1); renderPriv(); } });
 
 function follow() {
-  const total = 10; let n = 0; let current = null;
+  const total = 11; let n = 0; let current = null;
   const es = new EventSource('/api/events');
   es.onmessage = ev => {
     const e = JSON.parse(ev.data);

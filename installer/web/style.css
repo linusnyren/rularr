@@ -64,3 +64,5 @@ h3 { margin: 22px 0 6px; font-size: 1rem; }
 label.check span small { display: inline; }
 .idx-item label { margin: 0; gap: 4px; }
 .idx-item label small { margin-top: -2px; }
+
+#friendCodes { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; background: var(--bg-3, #1c1f26); color: inherit; border: 1px solid var(--line, #2a2d35); border-radius: 10px; padding: 10px; resize: vertical; word-break: break-all; }

@@ -304,6 +304,10 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
   }
 
   // ---------- proxy for our users to a peer: /peer/<id>/jf/... ----------
+  // A friend's playback info contains stream addresses with *their* Jellyfin key. Devices that fetch streams without
+  // our cookie (Apple TV app, AirPlay) only send that key – remember which of our sessions it belongs to.
+  const streamKeys = new Map();   // key → { s, t }
+  const sessionForStreamKey = k => { const e = k && streamKeys.get(k); return e && Date.now() - e.t < 24 * 3600e3 ? e.s : null; };
   async function proxyToPeer(req, res, s, peerId, sub) {
     const peer = st.peers.find(p => p.id === peerId);
     if (!peer) return send(res, 404, { error: 'okänd server' });
@@ -316,6 +320,18 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
     catch (e) { return send(res, e.status || 502, { error: e.message }); }
     const out = {};
     for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified']) if (up.headers[h]) out[h] = up.headers[h];
+    if (/\/PlaybackInfo/i.test(sub)) {
+      let body = '';
+      up.setEncoding('utf8');
+      up.on('data', d => { body += d; });
+      up.on('end', () => {
+        for (const m of body.matchAll(/(?:ApiKey|api_key)=([0-9a-f]{32})/gi)) streamKeys.set(m[1], { s, t: Date.now() });
+        if (streamKeys.size > 2000) streamKeys.delete(streamKeys.keys().next().value);
+        delete out['content-length'];
+        res.writeHead(up.statusCode, out); res.end(body);
+      });
+      return;
+    }
     res.writeHead(up.statusCode, out);
     res.on('close', () => up.destroy());
     up.pipe(res);
@@ -457,7 +473,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
     enabled: () => !!cert,
     active: () => st.peers.length > 0 || st.invites.some(i => i.expires > Date.now()),
     tlsContext: () => cert,
-    handlePeer, handleAdmin, handleUser, proxyToPeer, net, myUrls, announce, lanAddr,
+    handlePeer, handleAdmin, handleUser, proxyToPeer, net, myUrls, announce, lanAddr, myName, sessionForStreamKey,
     peers: () => st.peers,
   };
 };

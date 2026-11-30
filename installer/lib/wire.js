@@ -279,6 +279,23 @@ module.exports = async function wire(a, ctx, log) {
       if (!pub.initialized) await http(S + '/settings/initialize', { method: 'POST', headers: H });
     });
   }
+  // ---------- friends' libraries (invite codes) ----------
+  if ((a.friends || []).length && ctx.rularrUrl) {
+    await step('Rularr: vänners bibliotek', async () => {
+      const R = ctx.rularrUrl;
+      await waitFor(R + '/api/health', log, 'Rularr', { ok: r => r.ok });
+      const r = await fetch(R + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: user, password: pass }) });
+      if (!r.ok) throw new Error(`inloggning i Rularr: ${r.status}`);
+      const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+      for (const code of a.friends) {
+        const j = await fetch(R + '/api/fed/admin/join', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ code }) });
+        const body = await j.json().catch(() => ({}));
+        if (j.ok) log('cmd', `Ansluten till ${body.name}: ${(body.remote && body.remote.libraries || []).map(l => l.Name).join(', ')}`);
+        else result.manual.push(`Vänners bibliotek: ${body.error || j.status} – försök igen under ⚙︎ → Delning`);
+      }
+    });
+  }
+
   return result;
 };
 module.exports.PUBLIC_INDEXERS = PUBLIC_INDEXERS;

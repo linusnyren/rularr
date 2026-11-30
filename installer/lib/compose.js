@@ -27,7 +27,8 @@ function defaults() {
     password: '',
     portOffset: 0,
     vpn: { enabled: false, provider: 'mullvad', privateKey: '', addresses: '', countries: 'Sweden' },
-    indexers: { public: true, private: [] },   // public indexers + private ones with the user's details
+    indexers: { public: true, private: [] },
+    friends: [],                                // invite codes (rularr1:…) for friends' libraries, joined at the end   // public indexers + private ones with the user's details
     hwaccel: { dri: false, renderGid: null },
     rularrImage: 'ghcr.io/linusnyren/rularr:latest',
   };
