@@ -1,0 +1,21 @@
+# Troubleshooting
+
+Start with the logs – Rularr logs every stream request and what the player does:
+
+```bash
+docker logs rularr --tail 200
+```
+
+`[ström]` lines are requests for playlists/segments/subtitles (with status and time). `[spelare]` lines come from the
+player in the browser: `waiting`, `stalled`, `STÅR STILL` (stuck), buffered ranges, active subtitle track, `AIRPLAY`.
+
+| Problem | Likely cause / fix |
+|---|---|
+| Nothing happens when pressing play | Not Safari (other browsers show a message). Otherwise check `[spelare]` lines. |
+| Stuck at start on very large files | Jellyfin has to read the file before streaming. Normal for 60 GB remuxes: 10–30 s. |
+| Subtitles missing the first time | Embedded subtitles are being extracted (minutes for big files). Check *Settings → Overview → Subtitles prepared*. |
+| Subtitles only exist as images (PGS) | They're burned in at 1080p. Enable *Ignore embedded PGS* in Bazarr to get text subtitles. |
+| AirPlay stutters on 4K remuxes | The receiver's network (often Wi-Fi) can't sustain 70+ Mbit/s peaks. *Auto* steps down, or pick 1080p. |
+| Radarr/Sonarr can't connect to qBittorrent | Non-ASCII characters (å/ä/ö) in the qBittorrent password – use ASCII only. |
+| A service shows *ENOTFOUND* | Wrong address for your network setup – *Settings → Connections → Find services automatically*. |
+| Can't reach Rularr from outside | Forward the port on your router; check `curl https://your.domain:PORT/api/health`. |

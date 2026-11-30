@@ -1,0 +1,200 @@
+// Kopplar ihop tjänsterna efter första start, så att stacken fungerar direkt:
+// Jellyfin (grundinställning, admin, bibliotek) · Radarr/Sonarr (mappar, qBittorrent) ·
+// Prowlarr (synk till Radarr/Sonarr, FlareSolverr) · Bazarr (Radarr/Sonarr, svenska+engelska) ·
+// Seerr (Jellyfin, bibliotek, Radarr, Sonarr).
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const JF_AUTH = 'MediaBrowser Client="Rularr Installer", Device="Rularr Installer", DeviceId="rularr-installer", Version="1.0"';
+
+async function http(url, { method = 'GET', headers = {}, body, form, timeout = 20000 } = {}) {
+  const h = { Accept: 'application/json', ...headers };
+  let data = body;
+  if (form) { h['Content-Type'] = 'application/x-www-form-urlencoded'; data = new URLSearchParams(form); }
+  else if (body !== undefined && typeof body !== 'string') { h['Content-Type'] = 'application/json'; data = JSON.stringify(body); }
+  const r = await fetch(url, { method, headers: h, body: data, signal: AbortSignal.timeout(timeout) });
+  const text = await r.text();
+  let json = null; try { json = text ? JSON.parse(text) : null; } catch {}
+  if (!r.ok) throw Object.assign(new Error(`${method} ${url.replace(/apikey=[^&]+/i, 'apikey=***')} → ${r.status} ${text.slice(0, 200)}`), { status: r.status, json });
+  return { json, text, headers: r.headers };
+}
+
+async function waitFor(url, log, name, { timeout = 300000, ok = r => r.status < 500 } = {}) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    try { const r = await fetch(url, { signal: AbortSignal.timeout(5000) }); if (await ok(r)) return true; } catch {}
+    await sleep(3000);
+  }
+  log('warn', `${name} svarade inte inom ${Math.round(timeout / 1000)} s`);
+  return false;
+}
+
+async function waitForFile(file, re, timeout = 180000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    try { const m = fs.readFileSync(file, 'utf8').match(re); if (m) return m[1]; } catch {}
+    await sleep(2000);
+  }
+  return null;
+}
+
+module.exports = async function wire(a, ctx, log) {
+  const { dir, qbHost, on, base } = ctx; // base(id) → http://<värd>:<port>
+  const user = a.username, pass = a.password, qbPass = a.qbitPassword || a.password;
+  const result = { done: [], manual: [] };
+  // varje steg får tre försök – tjänster som precis startat svarar ibland ofullständigt
+  const step = async (title, fn) => {
+    log('step', title);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try { await fn(); result.done.push(title); log('ok', title); return; }
+      catch (e) {
+        if (attempt === 3) { result.manual.push(title); log('warn', `${title}: ${e.message.slice(0, 300)}`); }
+        else { log('cmd', `${title}: försök ${attempt} misslyckades (${e.message.slice(0, 120)}) – försöker igen`); await sleep(10000); }
+      }
+    }
+  };
+
+  // ---------- Jellyfin ----------
+  let jfToken = null;
+  await step('Jellyfin: grundinställning, administratör och bibliotek', async () => {
+    const J = base('jellyfin');
+    // under uppstart svarar Jellyfin med en HTML-sida – vänta på riktig JSON
+    await waitFor(J + '/System/Info/Public', log, 'Jellyfin', { ok: async r => r.ok && !!(await r.json().catch(() => ({}))).Id });
+    await sleep(3000);
+    const pub = (await http(J + '/System/Info/Public')).json;
+    if (!pub.StartupWizardCompleted) {
+      const H = { Authorization: JF_AUTH };
+      await http(J + '/Startup/Configuration', { method: 'POST', headers: H, body: { UICulture: 'sv', MetadataCountryCode: 'SE', PreferredMetadataLanguage: 'sv' } });
+      await http(J + '/Startup/User', { headers: H });
+      await http(J + '/Startup/User', { method: 'POST', headers: H, body: { Name: user, Password: pass } });
+      await http(J + '/Startup/RemoteAccess', { method: 'POST', headers: H, body: { EnableRemoteAccess: true, EnableAutomaticPortMapping: false } });
+      await http(J + '/Startup/Complete', { method: 'POST', headers: H });
+      await sleep(2000);
+    }
+    const auth = (await http(J + '/Users/AuthenticateByName', { method: 'POST', headers: { Authorization: JF_AUTH }, body: { Username: user, Pw: pass } })).json;
+    jfToken = auth.AccessToken;
+    const H = { Authorization: `${JF_AUTH}, Token="${jfToken}"` };
+    const existing = (await http(J + '/Library/VirtualFolders', { headers: H })).json.map(f => f.Name);
+    for (const [name, type, p] of [['Filmer', 'movies', '/data/media/movies'], ['Serier', 'tvshows', '/data/media/tv']]) {
+      if (existing.includes(name)) continue;
+      await http(`${J}/Library/VirtualFolders?${new URLSearchParams({ name, collectionType: type, paths: p, refreshLibrary: 'true' })}`, {
+        method: 'POST', headers: H, body: { LibraryOptions: { PreferredMetadataLanguage: 'sv', MetadataCountryCode: 'SE', EnableRealtimeMonitor: true, PathInfos: [{ Path: p }] } },
+      });
+    }
+  });
+
+  // ---------- API-nycklar ----------
+  const keys = {};
+  for (const id of ['radarr', 'sonarr', 'prowlarr']) {
+    if (!on(id)) continue;
+    keys[id] = await waitForFile(path.join(dir, 'config', id, 'config.xml'), /<ApiKey>([^<]+)<\/ApiKey>/);
+    if (!keys[id]) log('warn', `${id}: hittade ingen API-nyckel`);
+  }
+  if (on('bazarr')) keys.bazarr = await waitForFile(path.join(dir, 'config', 'bazarr', 'config', 'config.yaml'), /^\s*apikey:\s*['"]?([^'"\s]+)/m);
+
+  // qBittorrents webbgränssnitt startar en stund efter containern (403 = uppe men kräver inloggning)
+  if (on('qbittorrent')) await waitFor(`${base('qbittorrent')}/api/v2/app/version`, log, 'qBittorrent', { ok: r => r.status === 403 || r.ok });
+
+  // ---------- Radarr / Sonarr ----------
+  for (const [id, root, cat] of [['radarr', '/data/media/movies', 'movieCategory'], ['sonarr', '/data/media/tv', 'tvCategory']]) {
+    if (!on(id) || !keys[id]) continue;
+    await step(`${id === 'radarr' ? 'Radarr' : 'Sonarr'}: mediamapp och qBittorrent`, async () => {
+      const B = base(id) + '/api/v3';
+      const H = { 'X-Api-Key': keys[id] };
+      await waitFor(B + '/system/status?apikey=' + keys[id], log, id, { ok: r => r.ok });
+      const roots = (await http(B + '/rootfolder', { headers: H })).json;
+      if (!roots.some(r => r.path === root)) await http(B + '/rootfolder', { method: 'POST', headers: H, body: { path: root } });
+      if (on('qbittorrent')) {
+        const clients = (await http(B + '/downloadclient', { headers: H })).json;
+        if (!clients.some(c => c.implementation === 'QBittorrent')) {
+          const schema = (await http(B + '/downloadclient/schema', { headers: H })).json.find(s => s.implementation === 'QBittorrent');
+          const set = { host: qbHost, port: 8080, username: user, password: qbPass, [cat]: id };
+          schema.fields.forEach(f => { if (f.name in set) f.value = set[f.name]; });
+          await http(B + '/downloadclient?forceSave=true', { method: 'POST', headers: H, body: { ...schema, name: 'qBittorrent', enable: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true } });
+        }
+      }
+    });
+  }
+
+  // ---------- Prowlarr ----------
+  if (on('prowlarr') && keys.prowlarr) {
+    await step('Prowlarr: synka indexerare till Radarr och Sonarr', async () => {
+      const B = base('prowlarr') + '/api/v1';
+      const H = { 'X-Api-Key': keys.prowlarr };
+      await waitFor(B + '/system/status?apikey=' + keys.prowlarr, log, 'Prowlarr', { ok: r => r.ok });
+      const apps = (await http(B + '/applications', { headers: H })).json;
+      const schema = (await http(B + '/applications/schema', { headers: H })).json;
+      for (const [id, impl, port] of [['radarr', 'Radarr', 7878], ['sonarr', 'Sonarr', 8989]]) {
+        if (!on(id) || !keys[id] || apps.some(x => x.implementation === impl)) continue;
+        const s = JSON.parse(JSON.stringify(schema.find(x => x.implementation === impl)));
+        const set = { prowlarrUrl: 'http://prowlarr:9696', baseUrl: `http://${id}:${port}`, apiKey: keys[id] };
+        s.fields.forEach(f => { if (f.name in set) f.value = set[f.name]; });
+        await http(B + '/applications?forceSave=true', { method: 'POST', headers: H, body: { ...s, name: impl, syncLevel: 'fullSync' } });
+      }
+      if (on('flaresolverr')) {
+        const proxies = (await http(B + '/indexerProxy', { headers: H })).json;
+        if (!proxies.some(p => p.implementation === 'FlareSolverr')) {
+          const tags = (await http(B + '/tag', { headers: H })).json;
+          const tag = tags.find(t => t.label === 'flaresolverr') || (await http(B + '/tag', { method: 'POST', headers: H, body: { label: 'flaresolverr' } })).json;
+          const s = (await http(B + '/indexerProxy/schema', { headers: H })).json.find(x => x.implementation === 'FlareSolverr');
+          s.fields.forEach(f => { if (f.name === 'host') f.value = 'http://flaresolverr:8191/'; });
+          await http(B + '/indexerProxy?forceSave=true', { method: 'POST', headers: H, body: { ...s, name: 'FlareSolverr', tags: [tag.id] } });
+        }
+      }
+    });
+  }
+
+  // ---------- Bazarr ----------
+  if (on('bazarr') && keys.bazarr) {
+    await step('Bazarr: koppla Radarr/Sonarr, svenska och engelska undertexter', async () => {
+      const B = base('bazarr') + '/api';
+      const H = { 'X-API-KEY': keys.bazarr };
+      await waitFor(B + '/system/status', log, 'Bazarr', { ok: r => r.status !== 502 && r.status !== 503 });
+      const form = new URLSearchParams();
+      const add = (k, v) => form.append(k, String(v));
+      if (on('radarr') && keys.radarr) { add('settings-general-use_radarr', 'true'); add('settings-radarr-ip', 'radarr'); add('settings-radarr-port', 7878); add('settings-radarr-apikey', keys.radarr); add('settings-radarr-base_url', '/'); }
+      if (on('sonarr') && keys.sonarr) { add('settings-general-use_sonarr', 'true'); add('settings-sonarr-ip', 'sonarr'); add('settings-sonarr-port', 8989); add('settings-sonarr-apikey', keys.sonarr); add('settings-sonarr-base_url', '/'); }
+      add('languages-enabled', 'sv'); add('languages-enabled', 'en');
+      add('languages-profiles', JSON.stringify([{ profileId: 1, name: 'Svenska', cutoff: null, originalFormat: false, mustContain: [], mustNotContain: [], tag: null,
+        items: [{ id: 1, language: 'sv', audio_exclude: 'False', audio_only_include: 'False', hi: 'False', forced: 'False' }, { id: 2, language: 'en', audio_exclude: 'False', audio_only_include: 'False', hi: 'False', forced: 'False' }] }]));
+      for (const t of ['serie', 'movie']) { add(`settings-general-${t}_default_enabled`, 'true'); add(`settings-general-${t}_default_profile`, 1); }
+      for (const p of ['opensubtitlescom', 'subtitlecat', 'yifysubtitles']) add('settings-general-enabled_providers', p);
+      add('settings-general-ignore_pgs_subs', 'true');
+      await http(B + '/system/settings', { method: 'POST', headers: H, form, timeout: 30000 });
+    });
+  }
+
+  // ---------- Seerr ----------
+  if (on('seerr') && jfToken) {
+    await step('Seerr: koppla Jellyfin, bibliotek, Radarr och Sonarr', async () => {
+      const S = base('seerr') + '/api/v1';
+      await waitFor(S + '/status', log, 'Seerr', { ok: r => r.ok });
+      const pub = (await http(S + '/settings/public')).json;
+      let login;
+      try {
+        login = await http(S + '/auth/jellyfin', { method: 'POST', body: { username: user, password: pass, hostname: 'jellyfin', port: 8096, useSsl: false, urlBase: '', email: `${user}@rularr.local`, serverType: 2 } });
+      } catch (e) {
+        if (!/already configured/i.test(e.message)) throw e;
+        login = await http(S + '/auth/jellyfin', { method: 'POST', body: { username: user, password: pass } }); // redan kopplad – logga bara in
+      }
+      const H = { Cookie: (login.headers.get('set-cookie') || '').split(';')[0] };
+      const libs = (await http(S + '/settings/jellyfin/library/sync', { method: 'POST', headers: H })).json || [];
+      for (const l of libs) if (!l.enabled) await http(`${S}/settings/jellyfin/library/${encodeURIComponent(l.id)}`, { method: 'PUT', headers: H, body: { enabled: true } });
+      for (const [id, port, dirp] of [['radarr', 7878, '/data/media/movies'], ['sonarr', 8989, '/data/media/tv']]) {
+        if (!on(id) || !keys[id]) continue;
+        const existing = (await http(`${S}/settings/${id}`, { headers: H })).json || [];
+        if (existing.length) continue;
+        const profiles = (await http(`${base(id)}/api/v3/qualityprofile`, { headers: { 'X-Api-Key': keys[id] } })).json;
+        const prof = profiles.find(p => /1080/.test(p.name)) || profiles[0];
+        const body = { name: id === 'radarr' ? 'Radarr' : 'Sonarr', hostname: id, port, apiKey: keys[id], useSsl: false, baseUrl: '', activeProfileId: prof.id, activeProfileName: prof.name, activeDirectory: dirp, is4k: false, isDefault: true, externalUrl: '', syncEnabled: false, preventSearch: false, tagRequests: false, tags: [] };
+        if (id === 'radarr') body.minimumAvailability = 'released';
+        else Object.assign(body, { activeAnimeProfileId: prof.id, activeAnimeProfileName: prof.name, activeAnimeDirectory: dirp, seriesType: 'standard', animeSeriesType: 'anime', enableSeasonFolders: true, activeLanguageProfileId: 1 });
+        await http(`${S}/settings/${id}`, { method: 'POST', headers: H, body });
+      }
+      if (!pub.initialized) await http(S + '/settings/initialize', { method: 'POST', headers: H });
+    });
+  }
+  return result;
+};

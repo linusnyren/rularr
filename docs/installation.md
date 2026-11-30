@@ -1,0 +1,130 @@
+# Installation
+
+There are three ways to install Rularr. Pick the one that matches how much of the stack you already have.
+
+## 1. Everything from scratch – the installer (recommended for beginners)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/linusnyren/rularr/main/install.sh | bash
+```
+
+What the script does:
+
+1. Checks for Docker and Docker Compose. On Linux it offers to install Docker for you; on macOS/Windows it points you to Docker Desktop.
+2. Asks where to install (default `/opt/rularr`, or `~/rularr` on macOS).
+3. Starts the installer, either as a **web wizard** on `http://<your-machine>:8590` or **in the terminal**.
+
+In the wizard you choose:
+
+| Step | What you decide |
+|---|---|
+| Services | Seerr, Radarr, Sonarr, Prowlarr, qBittorrent, Bazarr, FlareSolverr (Jellyfin and Rularr are always included) |
+| Folders | Where your media and downloads live |
+| Account | One username + password used for Jellyfin, qBittorrent and Seerr – and therefore Rularr |
+| VPN | Optional: route all torrent traffic through WireGuard (Mullvad, Proton, NordVPN, IVPN, Surfshark … via gluetun) |
+
+Then the installer writes `docker-compose.yml` and `.env`, starts everything and connects the services
+([what exactly](#what-the-installer-configures)). It usually takes a few minutes the first time (downloading images).
+
+### Unattended install
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /opt/rularr:/opt/rularr \
+  -e RULARR_DIR=/opt/rularr ghcr.io/linusnyren/rularr-installer apply /opt/rularr/answers.json
+```
+
+`answers.json`:
+
+```json
+{
+  "installDir": "/opt/rularr",
+  "mediaDir": "/srv/media",
+  "username": "family",
+  "password": "a-long-password",
+  "timezone": "Europe/Stockholm",
+  "services": { "flaresolverr": true },
+  "vpn": { "enabled": false }
+}
+```
+
+### What the installer configures
+
+| Service | Configuration |
+|---|---|
+| Jellyfin | Startup wizard (Swedish metadata), admin account, *Filmer* (`/data/media/movies`) and *Serier* (`/data/media/tv`), hardware acceleration (`/dev/dri`) when available |
+| qBittorrent | Your account, downloads to `/data/torrents` |
+| Radarr / Sonarr | Root folder + qBittorrent download client (category `radarr`/`sonarr`) |
+| Prowlarr | Full sync to Radarr and Sonarr, FlareSolverr proxy (tag `flaresolverr`) |
+| Bazarr | Radarr + Sonarr, language profile *Swedish* (sv + en), subtitle providers, ignores embedded image subtitles |
+| Seerr | Signed in with your Jellyfin account, libraries enabled, Radarr and Sonarr (1080p profile) |
+| Rularr | All addresses; API keys are read from the mounted config folder |
+
+The only thing left for you: **add indexers in Prowlarr** (which sources to search is your choice). They sync to
+Radarr and Sonarr automatically.
+
+> **Passwords with å/ä/ö:** Radarr and Sonarr cannot sign in to qBittorrent with non-ASCII passwords. If yours has
+> such characters, qBittorrent gets its own random password (shown at the end and stored as `QBIT_PASSWORD` in `.env`).
+
+### Folder layout
+
+```
+/srv/media                ← MEDIA_DIR, mounted as /data
+├── media/movies          ← Jellyfin library "Filmer", Radarr root folder
+├── media/tv              ← Jellyfin library "Serier", Sonarr root folder
+└── torrents/             ← qBittorrent downloads (movies/, tv/, incomplete/)
+```
+
+Everything is on one mount so Radarr and Sonarr can import with **hardlinks** – instant and no extra disk space.
+
+## 2. Add Rularr to an existing stack
+
+```bash
+git clone https://github.com/linusnyren/rularr.git && cd rularr
+cp docker-compose.example.yml docker-compose.yml
+docker compose up -d
+```
+
+Edit the network name in `docker-compose.yml` so Rularr joins the network your Jellyfin/*arr containers are on.
+Then open `http://<server>:8585`:
+
+1. Enter your Jellyfin address (e.g. `http://jellyfin:8096`).
+2. Sign in with a Jellyfin **administrator** – Rularr creates its own Jellyfin API key.
+3. **⚙︎ Settings → Connections → Find services automatically**, or fill in addresses and keys yourself.
+
+Tip: mount your config folders read-only at `/arr-config` and Rularr reads the API keys itself:
+
+```yaml
+    volumes:
+      - ./rularr-data:/data
+      - /path/to/configs:/arr-config:ro   # radarr/config.xml, sonarr/config.xml, prowlarr/config.xml, bazarr/config/config.yaml, seerr/settings.json
+```
+
+## 3. Docker run
+
+```bash
+docker run -d --name rularr -p 8585:8585 -v rularr-data:/data --network <your-arr-network> ghcr.io/linusnyren/rularr:latest
+```
+
+## Casting to DLNA TVs
+
+Finding TVs on your network needs host networking (multicast):
+
+```yaml
+    network_mode: host
+```
+
+With host networking Rularr reaches your services on `127.0.0.1:<port>` – *Find services automatically* handles that.
+
+## Updating
+
+```bash
+cd /opt/rularr && docker compose pull && docker compose up -d
+```
+
+## Uninstalling
+
+```bash
+cd /opt/rularr && docker compose down
+```
+
+Your media folder is never touched. Remove `/opt/rularr` if you also want to delete all settings.

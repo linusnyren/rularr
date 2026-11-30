@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0d10">
+<title>Rularr</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rularr">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- Inloggning -->
+<section id="login" class="login" hidden>
+  <form id="setupForm" class="login-card" hidden>
+    <div class="brand brand-lg"><span class="brand-mark"></span>Rularr</div>
+    <p class="muted">Välkommen! Börja med att ange adressen till din Jellyfin-server.</p>
+    <label>Jellyfin-adress<input name="jellyfinUrl" placeholder="http://jellyfin:8096" required></label>
+    <button class="btn btn-primary" type="submit">Fortsätt</button>
+    <p class="muted small">Sedan loggar du in med ett Jellyfin-administratörskonto och ställer in resten av arr-stacken under Inställningar.</p>
+    <p id="setupError" class="error" role="alert"></p>
+  </form>
+  <form id="loginForm" class="login-card" autocomplete="on">
+    <div class="brand brand-lg"><span class="brand-mark"></span>Rularr</div>
+    <p class="muted">Logga in med ditt Jellyfin-konto</p>
+    <label>Användarnamn<input name="username" autocomplete="username" required autofocus></label>
+    <label>Lösenord<input name="password" type="password" autocomplete="current-password"></label>
+    <button class="btn btn-primary" type="submit">Logga in</button>
+    <p id="loginError" class="error" role="alert"></p>
+  </form>
+</section>
+
+<!-- Appen -->
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <a class="brand" href="#" id="homeLink"><span class="brand-mark"></span><span class="brand-text">Rularr</span></a>
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="Sök filmer och serier – i biblioteket och att beställa" autocomplete="off">
+    </div>
+    <button id="dlToggle" class="dl-pill" title="Nedladdningar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>
+      <span id="dlPillText">–</span>
+    </button>
+    <div class="user">
+      <button id="userBtn" class="avatar" title="Konto"></button>
+      <div id="userMenu" class="menu" hidden>
+        <div class="menu-head" id="userName"></div>
+        <button id="adminBtn" hidden>⚙︎ Inställningar</button>
+        <button id="reloadBtn">Uppdatera</button>
+        <button id="logoutBtn">Logga ut</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <main id="main" class="main">
+      <!-- Sökresultat -->
+      <section id="searchResults" hidden>
+        <div class="section-head"><h2>I biblioteket</h2><span class="muted" id="libHits"></span></div>
+        <div class="row" id="searchLib"></div>
+        <div class="section-head"><h2>Kan beställas</h2><span class="muted" id="seerrHits"></span></div>
+        <div class="grid" id="searchSeerr"></div>
+      </section>
+
+      <div id="home">
+        <section id="hero" class="hero-banner" hidden aria-roledescription="karusell">
+          <div class="hero-slides" id="heroSlides"></div>
+          <div class="hero-shade"></div>
+          <div class="hero-content" id="heroContent"></div>
+          <div class="hero-dots" id="heroDots"></div>
+        </section>
+        <section id="nowSec" hidden>
+          <div class="section-head"><h2><span class="live-dot"></span>Tittar just nu</h2></div>
+          <div class="now-list" id="nowList"></div>
+        </section>
+
+        <section id="resumeSec" hidden>
+          <div class="section-head"><h2>Fortsätt titta</h2></div>
+          <div class="row row-wide" id="resumeRow"></div>
+        </section>
+
+        <section id="recentSec" hidden>
+          <div class="section-head">
+            <h2>Nyligen sett</h2>
+            <div class="seg" id="recentTabs">
+              <button data-k="others" class="on">Andra</button>
+              <button data-k="all">Alla</button>
+            </div>
+          </div>
+          <div class="row row-wide" id="recentRow"></div>
+        </section>
+
+        <section>
+          <div class="section-head"><h2>Nytt i biblioteket</h2></div>
+          <div class="row" id="latestRow"></div>
+        </section>
+
+        <section id="librarySec">
+          <div class="section-head">
+            <h2>Bibliotek</h2>
+            <div class="seg" id="libTabs"></div>
+          </div>
+          <div class="toolbar">
+            <select id="libSort" aria-label="Sortering">
+              <option value="DateCreated,Descending">Senast tillagda</option>
+              <option value="SortName,Ascending">A–Ö</option>
+              <option value="PremiereDate,Descending">Nyast först</option>
+              <option value="CommunityRating,Descending">Högst betyg</option>
+              <option value="Random,Ascending">Slumpa</option>
+            </select>
+            <select id="libGenre" aria-label="Genre"><option value="">Alla genrer</option></select>
+            <label class="check"><input type="checkbox" id="libUnwatched"> Bara osedda</label>
+            <span class="muted" id="libCount"></span>
+          </div>
+          <div class="grid" id="libGrid"></div>
+          <div class="more"><button class="btn" id="libMore" hidden>Visa fler</button></div>
+        </section>
+
+        <section id="discoverSec">
+          <div class="section-head">
+            <h2>Upptäck</h2>
+            <div class="seg" id="discTabs">
+              <button data-k="trending" class="on">Trendande</button>
+              <button data-k="movies">Populära filmer</button>
+              <button data-k="tv">Populära serier</button>
+              <button data-k="upcoming">Kommande filmer</button>
+              <button data-k="upcomingtv">Kommande serier</button>
+            </div>
+          </div>
+          <div class="grid" id="discGrid"></div>
+          <div class="more"><button class="btn" id="discMore">Visa fler</button></div>
+        </section>
+
+        <section id="requestsSec">
+          <div class="section-head">
+            <h2>Beställningar</h2>
+            <div class="seg" id="reqTabs">
+              <button data-k="all" class="on">Alla</button>
+              <button data-k="mine">Mina</button>
+            </div>
+          </div>
+          <div class="req-list" id="reqList"></div>
+        </section>
+      </div>
+    </main>
+
+    <aside id="dlPanel" class="dl-panel">
+      <div class="dl-head">
+        <h2>Nedladdningar</h2>
+        <button class="icon-btn only-mobile" id="dlClose" aria-label="Stäng">✕</button>
+      </div>
+      <div class="dl-stats" id="dlStats"></div>
+      <div id="dlActive"></div>
+      <details class="dl-done" id="dlDoneWrap">
+        <summary>Klara <span id="dlDoneCount" class="muted"></span></summary>
+        <div id="dlDone"></div>
+      </details>
+    </aside>
+  </div>
+</div>
+
+<!-- Detaljvy -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <article class="modal-card" role="dialog" aria-modal="true">
+    <button class="icon-btn modal-close" data-close aria-label="Stäng">✕</button>
+    <div id="modalBody"></div>
+  </article>
+</div>
+
+<!-- Spelare -->
+<div id="player" class="player" hidden>
+  <video id="video" playsinline controls x-webkit-airplay="allow" preload="auto"></video>
+  <div class="player-top">
+    <button class="icon-btn" id="playerClose" aria-label="Stäng spelaren">←</button>
+    <div class="player-title"><div id="pTitle"></div><div class="muted" id="pSub"></div></div>
+    <div class="player-opts">
+      <button class="icon-btn" id="pCast" title="Spela på tv" aria-label="Spela på tv"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
+      <button class="icon-btn" id="pAirplay" title="AirPlay" aria-label="AirPlay" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><path d="m12 15 5 6H7z" fill="currentColor"/></svg></button>
+      <select id="pAudio" aria-label="Ljudspår"></select>
+      <select id="pSubs" aria-label="Undertexter"></select>
+      <select id="pQuality" aria-label="Kvalitet">
+        <option value="auto" selected>Auto</option>
+        <option value="orig">Original</option>
+        <option value="1080-20">1080p · 20 Mbit/s</option>
+        <option value="1080-12">1080p · 12 Mbit/s</option>
+        <option value="720-6">720p · 6 Mbit/s</option>
+      </select>
+    </div>
+  </div>
+  <div class="player-info" id="pInfo"></div>
+  <button class="btn btn-primary next-up" id="nextUp" hidden></button>
+</div>
+
+<!-- Välj mottagare -->
+<div id="castSheet" class="modal sheet" hidden>
+  <div class="modal-backdrop" data-close-cast></div>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="castSheetTitle">
+    <div class="sheet-head">
+      <h2 id="castSheetTitle">Spela på</h2>
+      <button class="btn" id="castRefresh">Sök igen</button>
+    </div>
+    <div id="castList" class="cast-list"></div>
+    <p class="muted small" id="castHint"></p>
+  </div>
+</div>
+
+<!-- Fjärrkontroll -->
+<div id="remote" class="remote" hidden>
+  <div class="remote-bg" id="remoteBg"></div>
+  <div class="remote-inner">
+    <div class="remote-top">
+      <button class="icon-btn" id="remoteClose" aria-label="Stäng">↓</button>
+      <div class="remote-dev"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span id="remoteDev"></span></div>
+      <span></span>
+    </div>
+    <img class="remote-poster" id="remotePoster" alt="">
+    <div class="remote-title" id="remoteTitle"></div>
+    <div class="muted" id="remoteSub"></div>
+    <div class="remote-seek">
+      <input type="range" id="remoteSeek" min="0" max="100" step="1" value="0" aria-label="Position">
+      <div class="remote-times"><span id="remotePos">0:00</span><span id="remoteState" class="muted"></span><span id="remoteDur">0:00</span></div>
+    </div>
+    <div class="remote-btns">
+      <button class="round" data-rc="back" aria-label="30 sekunder bakåt">−30</button>
+      <button class="round big" id="remotePlay" aria-label="Spela/pausa">❚❚</button>
+      <button class="round" data-rc="fwd" aria-label="30 sekunder framåt">+30</button>
+    </div>
+    <label class="remote-vol" id="remoteVolWrap">🔈<input type="range" id="remoteVol" min="0" max="100" step="1" aria-label="Volym">🔊</label>
+    <div class="remote-opts">
+      <select id="remoteAudio" aria-label="Ljudspår"></select>
+      <select id="remoteSubs" aria-label="Undertexter"></select>
+    </div>
+    <div class="remote-actions">
+      <button class="btn" id="remoteNext" hidden>Nästa avsnitt ▶</button>
+      <button class="btn" id="remoteHere">Spela här i stället</button>
+      <button class="btn btn-danger" id="remoteStop">Sluta casta</button>
+    </div>
+    <p class="muted small" id="remoteInfo"></p>
+  </div>
+</div>
+
+<!-- Spelar på tv (minifält) -->
+<div id="castBar" class="cast-bar" hidden>
+  <button class="cast-bar-main" id="castBarOpen">
+    <img id="castBarImg" alt="">
+    <span class="cast-bar-text"><b id="castBarTitle"></b><small id="castBarDev"></small></span>
+  </button>
+  <button class="icon-btn" id="castBarPlay" aria-label="Spela/pausa">❚❚</button>
+  <div class="cast-bar-progress"><i id="castBarProg"></i></div>
+</div>
+
+<div id="installTip" class="install-tip" hidden>
+  <img src="/apple-touch-icon.png" alt="">
+  <div><b>Installera Rularr</b><br>Tryck på <svg class="share-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Dela"><path d="M12 3v12M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg> Dela och välj <b>Lägg till på hemskärmen</b>.</div>
+  <button class="icon-btn" id="installTipClose" aria-label="Stäng">✕</button>
+</div>
+
+<!-- Administration -->
+<div id="admin" class="admin" hidden>
+  <aside class="admin-side">
+    <div class="admin-head"><div class="brand"><span class="brand-mark"></span><span>Inställningar</span></div><button class="icon-btn" id="adminClose" aria-label="Stäng">✕</button></div>
+    <nav id="adminNav" class="admin-nav"></nav>
+  </aside>
+  <main id="adminBody" class="admin-body"></main>
+</div>
+
+<div id="toast" class="toast" role="status"></div>
+<script src="/app.js"></script>
+<script src="/admin.js"></script>
+</body>
+</html>

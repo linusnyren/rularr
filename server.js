@@ -1,0 +1,663 @@
+// Rularr — one place to rule them all: Jellyfin, Seerr, qBittorrent och arr-stacken på en sida.
+// Inga beroenden: Node 22 (fetch, streams).
+'use strict';
+const http = require('node:http');
+const https = require('node:https');
+const net = require('node:net');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { Readable } = require('node:stream');
+
+const os = require('node:os');
+const createConfig = require('./config');
+const createAdmin = require('./admin');
+const createSubprep = require('./subprep');
+
+const CFG = {
+  port: Number(process.env.PORT || 8585),
+  dataDir: process.env.DATA_DIR || '/data',
+  publicDir: path.join(__dirname, 'public'),
+  secureCookie: process.env.SECURE_COOKIE === 'true',
+};
+const config = createConfig({ dataDir: CFG.dataDir });
+
+// hemnätsadress: inställd, annars första vanliga IPv4-adressen på maskinen
+function lanIp() {
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address) && !/^172\.(1[7-9]|2\d|3[01])\./.test(a.address)) return a.address;
+    }
+  }
+  return '127.0.0.1';
+}
+// Överför gällande inställningar till CFG (läses vid varje anrop, så ändringar slår igenom direkt)
+function applyConfig() {
+  const e = config.effective();
+  const s = e.services;
+  Object.assign(CFG, {
+    jellyfin: s.jellyfin.url, jellyfinKey: s.jellyfin.apiKey,
+    seerr: s.seerr.enabled ? s.seerr.url : '', seerrKey: s.seerr.apiKey,
+    qbit: s.qbittorrent.enabled ? s.qbittorrent.url : '', qbitUser: s.qbittorrent.username, qbitPass: s.qbittorrent.password,
+    haUrl: s.homeassistant.enabled ? s.homeassistant.url : '', haToken: s.homeassistant.token,
+    publicUrl: (e.general.lanUrl || `http://${lanIp()}:${CFG.port}`).replace(/\/+$/, ''),
+    publicHost: (e.general.publicHost || '').toLowerCase(),
+    streamLog: !!e.general.streamLog,
+    defaultQuality: e.general.defaultQuality || 'auto',
+    setupDone: e.setupDone,
+  });
+  try { CFG.castIface = process.env.CAST_IFACE || new URL(CFG.publicUrl).hostname; } catch {}
+  try { qbSid = null; } catch { /* definieras längre ner vid första körningen */ }
+}
+applyConfig();
+{ const save = config.save; config.save = p => { const r = save(p); applyConfig(); return r; }; }
+const VERSION = '2.0.0';
+const createCast = require('./cast');
+
+// ---------- sessioner (sparas på disk så omstart inte loggar ut) ----------
+const SESS_FILE = path.join(CFG.dataDir, 'sessions.json');
+let sessions = new Map();
+try {
+  sessions = new Map(Object.entries(JSON.parse(fs.readFileSync(SESS_FILE, 'utf8'))));
+} catch { /* första start */ }
+let saveTimer = null;
+function saveSessions() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(CFG.dataDir, { recursive: true });
+      fs.writeFileSync(SESS_FILE, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 });
+    } catch (e) { console.error('Kunde inte spara sessioner:', e.message); }
+  }, 500);
+}
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+function getSession(req) {
+  const sid = parseCookies(req).mh_sid;
+  return sid ? sessions.get(sid) : null;
+}
+
+function jfAuthHeader(s) {
+  const parts = [`Client="Rularr"`, `Device="Rularr Web"`, `DeviceId="${s ? s.deviceId : 'rularr-login'}"`, `Version="${VERSION}"`];
+  if (s && s.token) parts.push(`Token="${s.token}"`);
+  return 'MediaBrowser ' + parts.join(', ');
+}
+
+// ---------- hjälpare ----------
+function send(res, status, body, headers = {}) {
+  const isObj = body !== null && typeof body === 'object' && !Buffer.isBuffer(body);
+  const data = isObj ? JSON.stringify(body) : body ?? '';
+  res.writeHead(status, {
+    'Content-Type': isObj ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...headers,
+  });
+  res.end(data);
+}
+async function readBody(req, limit = 1e6) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > limit) throw Object.assign(new Error('För stor förfrågan'), { status: 413 });
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+async function readJson(req) {
+  const b = await readBody(req);
+  if (!b.length) return {};
+  try { return JSON.parse(b.toString('utf8')); } catch { throw Object.assign(new Error('Ogiltig JSON'), { status: 400 }); }
+}
+
+const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified', 'expires', 'content-disposition'];
+
+// Strömmar ett svar från upstream till klienten (stöder Range för video).
+async function pipeUpstream(req, res, url, init) {
+  const ac = new AbortController();
+  res.on('close', () => ac.abort());
+  let up;
+  try {
+    up = await fetch(url, { ...init, signal: ac.signal, redirect: 'manual' });
+  } catch (e) {
+    if (!res.headersSent && !ac.signal.aborted) send(res, 502, { error: 'Tjänsten svarar inte', detail: e.message });
+    return;
+  }
+  const headers = {};
+  for (const h of PASS_HEADERS) {
+    const v = up.headers.get(h);
+    if (v) headers[h] = v;
+  }
+  if (up.headers.get('content-encoding')) delete headers['content-length'];
+  if (up.status >= 300 && up.status < 400 && up.headers.get('location')) headers.location = up.headers.get('location');
+  res.writeHead(up.status, headers);
+  if (!up.body || req.method === 'HEAD') return res.end();
+  Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
+}
+
+// ---------- Jellyfin-proxy (/jf/*) — använder användarens egen token ----------
+const DLNA_FEATURES = {
+  seek: 'DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000',
+  stream: 'DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01100000000000000000000000000000',
+};
+// Felsökning: logga video-/undertexthämtningar (kort form)
+const STREAM_LOG = true; // styrs av CFG.streamLog (Inställningar → Rularr)
+function logStream(req, s, subpath, status, ms, bytes) {
+  if (!CFG.streamLog) return;
+  const p = subpath.split('?')[0].replace(/^\/videos\/[0-9a-f-]+\//i, '').replace(/[0-9a-f]{32}\//i, '');
+  if (!/m3u8|\.mp4|\.vtt|\.ts|stream/i.test(p)) return;
+  const rawUa = req.headers['user-agent'] || '';
+  // Apple TV / iPhone känns igen; okända mottagare (t.ex. Samsungs AirPlay) loggas med sin egen identitet
+  const ua = /AppleTV|Apple TV/i.test(rawUa) ? 'AppleTV'
+    : /iPhone|iPad|Macintosh/i.test(rawUa) ? 'Safari'
+    : `ANNAN(${rawUa.slice(0, 60)}) ${req.socket.remoteAddress}`;
+  console.log(`[ström] ${s ? s.name : '?'} ${ua} ${req.method} ${p} ${req.headers.range ? '(' + req.headers.range + ') ' : ''}→ ${status} ${bytes != null ? Math.round(bytes / 1024) + 'kB ' : ''}${ms}ms`);
+}
+
+async function jellyfinProxy(req, res, s, subpath) {
+  const t0 = Date.now();
+  const pi = subpath.match(/^\/Items\/([0-9a-f]{32})(\/PlaybackInfo)?\?/i);
+  if (pi) subprep.prioritize(pi[1]);
+  else if (/^\/videos\//i.test(subpath)) subprep.streaming();
+  let dlna = null;
+  const m = subpath.match(/([?&])mhdlna=(seek|stream)(&?)/);
+  if (m) {
+    dlna = m[2];
+    subpath = subpath.replace(m[0], m[3] ? m[1] : '');
+    res.setHeader('transferMode.dlna.org', 'Streaming');
+    res.setHeader('contentFeatures.dlna.org', DLNA_FEATURES[dlna]);
+  }
+  const url = CFG.jellyfin + subpath;
+  // HLS-undertexter: Jellyfin märker WebVTT-segmenten med MPEGTS:900000 (10 s, gäller dess gamla TS-format),
+  // men fMP4-videon börjar på 0 (-copyts -start_at_zero). Safari följer märkningen → texten kom 10 s för sent.
+  if (req.method === 'GET' && /\/subtitles\/\d+\/stream\.vtt$/i.test(subpath.split('?')[0])) {
+    const r = await fetch(url, { headers: { Authorization: jfAuthHeader(s), 'Accept-Encoding': 'identity' } });
+    const body = (await r.text()).replace(/X-TIMESTAMP-MAP=MPEGTS:\d+,LOCAL:([0-9:.]+)/, 'X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:$1');
+    logStream(req, s, subpath, r.status, Date.now() - t0, body.length);
+    return send(res, r.status, body, { 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'no-cache' });
+  }
+  // HLS-huvudspellista: Jellyfin lägger (med tonmappning på) till SDR-varianter som kodas om från 4K.
+  // Safari/Apple TV byter gärna till dem → den kopierade strömmen dödas och allt fastnar.
+  // Apple-enheter tonmappar HDR själva, så vi behåller bara första varianten (originalet).
+  if (req.method === 'GET' && /\/master\.m3u8$/i.test(subpath.split('?')[0])) {
+    const r = await fetch(url, { headers: { Authorization: jfAuthHeader(s), 'Accept-Encoding': 'identity' } });
+    let text = await r.text();
+    if (r.ok) {
+      const lines = text.split('\n'); const out = []; let kept = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+          if (kept++ === 0) out.push(lines[i], lines[i + 1]);
+          i++; // hoppa över variantens adress
+        } else if (lines[i].startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES') && lines[i].includes('DEFAULT=YES')) {
+          // Vald undertext (Jellyfin markerar den DEFAULT=YES). Som FORCED visas den även när
+          // Apples egen undertextinställning är av – annars syns den inte via AirPlay på Apple TV.
+          out.push(lines[i].replace('FORCED=NO', 'FORCED=YES').replace('AUTOSELECT=NO', 'AUTOSELECT=YES'));
+        } else out.push(lines[i]);
+      }
+      text = out.join('\n');
+      if (kept > 1) logStream(req, s, subpath + ` (${kept - 1} SDR-varianter borttagna)`, r.status, Date.now() - t0, text.length);
+      else logStream(req, s, subpath, r.status, Date.now() - t0, text.length);
+    }
+    return send(res, r.status, text, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache' });
+  }
+  const headers = {
+    Authorization: jfAuthHeader(s),
+    'Accept-Encoding': 'identity',
+  };
+  for (const h of ['range', 'accept', 'content-type', 'if-none-match', 'if-modified-since']) {
+    if (req.headers[h]) headers[h] = req.headers[h];
+  }
+  let body;
+  if (!['GET', 'HEAD'].includes(req.method)) body = await readBody(req, 5e6);
+  let done = false;
+  res.on('finish', () => { done = true; logStream(req, s, subpath, res.statusCode, Date.now() - t0, Number(res.getHeader('content-length')) || null); });
+  res.on('close', () => { if (!done) logStream(req, s, subpath, 'AVBRUTEN', Date.now() - t0, null); });
+  return pipeUpstream(req, res, url, { method: req.method, headers, body });
+}
+
+// ---------- Seerr ----------
+async function seerrFetch(p, { method = 'GET', body, userId } = {}) {
+  const headers = { 'X-Api-Key': CFG.seerrKey, Accept: 'application/json' };
+  if (userId) headers['X-Api-User'] = String(userId);
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(CFG.seerr + '/api/v1' + p, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let data;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { message: text }; }
+  if (!r.ok) throw Object.assign(new Error((data && data.message) || `Seerr ${r.status}`), { status: r.status, data });
+  return data;
+}
+
+async function findSeerrUser(jellyfinUserId) {
+  const d = await seerrFetch('/user?take=500');
+  const u = d.results.find(x => x.jellyfinUserId === jellyfinUserId);
+  return u ? u.id : null;
+}
+
+async function ensureSeerrUser(s) {
+  if (s.seerrUserId) return s.seerrUserId;
+  let id = await findSeerrUser(s.userId);
+  if (!id) {
+    // Importera Jellyfin-användaren till Seerr (samma som när de loggar in i Seerr första gången)
+    await seerrFetch('/user/import-from-jellyfin', { method: 'POST', body: { jellyfinUserIds: [s.userId] } });
+    id = await findSeerrUser(s.userId);
+  }
+  if (!id) throw Object.assign(new Error('Hittade inget Seerr-konto för din användare'), { status: 403 });
+  s.seerrUserId = id;
+  saveSessions();
+  return id;
+}
+
+// Små cache för titlar i beställningslistan
+const titleCache = new Map();
+async function mediaTitle(type, tmdbId) {
+  const key = type + ':' + tmdbId;
+  const hit = titleCache.get(key);
+  if (hit && hit.t > Date.now() - 6 * 3600e3) return hit.v;
+  const d = await seerrFetch(`/${type}/${tmdbId}?language=sv`);
+  const v = {
+    title: d.title || d.name,
+    year: (d.releaseDate || d.firstAirDate || '').slice(0, 4),
+    posterPath: d.posterPath,
+    backdropPath: d.backdropPath,
+  };
+  titleCache.set(key, { t: Date.now(), v });
+  return v;
+}
+
+function seerrQuery(params) {
+  // Seerr är petig med kodning (t.ex. "!" och "'") — koda allt strikt.
+  return Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => k + '=' + encodeURIComponent(String(v)).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()))
+    .join('&');
+}
+
+const DISCOVER = {
+  trending: '/discover/trending',
+  movies: '/discover/movies',
+  tv: '/discover/tv',
+  upcoming: '/discover/movies/upcoming',
+  upcomingtv: '/discover/tv/upcoming',
+};
+
+async function seerrApi(req, res, s, sub, url) {
+  const q = url.searchParams;
+  const asUser = s.seerrUserId || undefined;
+  if (req.method === 'GET' && sub.startsWith('/discover/')) {
+    const key = sub.slice('/discover/'.length);
+    if (!DISCOVER[key]) return send(res, 404, { error: 'Okänd lista' });
+    return send(res, 200, await seerrFetch(DISCOVER[key] + '?' + seerrQuery({ page: q.get('page') || 1, language: 'sv' }), { userId: asUser }));
+  }
+  if (req.method === 'GET' && sub === '/search') {
+    return send(res, 200, await seerrFetch('/search?' + seerrQuery({ query: q.get('query') || '', page: q.get('page') || 1, language: 'sv' }), { userId: asUser }));
+  }
+  let m;
+  if (req.method === 'GET' && (m = sub.match(/^\/(movie|tv)\/(\d+)$/))) {
+    return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}?language=sv`, { userId: asUser }));
+  }
+  if (req.method === 'GET' && sub === '/requests') {
+    const filter = q.get('mine') === '1' ? { requestedBy: await ensureSeerrUser(s) } : {};
+    const fl = ['all', 'pending', 'approved', 'processing', 'available', 'unavailable', 'failed'].includes(q.get('filter')) ? q.get('filter') : 'all';
+    const d = await seerrFetch('/request?' + seerrQuery({ take: Math.min(Number(q.get('take') || 20), 50), skip: q.get('skip') || 0, sort: 'added', filter: fl, ...filter }), { userId: asUser });
+    const results = await Promise.all(d.results.map(async r => {
+      let info = {};
+      try { info = await mediaTitle(r.type, r.media.tmdbId); } catch { /* titel saknas */ }
+      return {
+        id: r.id,
+        status: r.status, // 1 väntar på godkännande, 2 godkänd, 3 nekad, 4 misslyckad, 5 klar
+        type: r.type,
+        createdAt: r.createdAt,
+        requestedBy: r.requestedBy && (r.requestedBy.displayName || r.requestedBy.jellyfinUsername),
+        seasons: (r.seasons || []).map(x => x.seasonNumber),
+        media: {
+          tmdbId: r.media.tmdbId,
+          status: r.media.status,
+          jellyfinMediaId: r.media.jellyfinMediaId,
+          downloadStatus: (r.media.downloadStatus || []).map(ds => ({ title: ds.title, size: ds.size, sizeLeft: ds.sizeLeft, timeLeft: ds.timeLeft, estimatedCompletionTime: ds.estimatedCompletionTime, status: ds.status })),
+        },
+        ...info,
+      };
+    }));
+    return send(res, 200, { pageInfo: d.pageInfo, results });
+  }
+  if (req.method === 'POST' && sub === '/request') {
+    const b = await readJson(req);
+    const body = { mediaType: b.mediaType === 'tv' ? 'tv' : 'movie', mediaId: Number(b.mediaId) };
+    if (!body.mediaId) return send(res, 400, { error: 'mediaId saknas' });
+    if (body.mediaType === 'tv') body.seasons = Array.isArray(b.seasons) && b.seasons.length ? b.seasons.map(Number) : 'all';
+    const userId = await ensureSeerrUser(s);
+    return send(res, 200, await seerrFetch('/request', { method: 'POST', body, userId }));
+  }
+  if (req.method === 'DELETE' && (m = sub.match(/^\/request\/(\d+)$/))) {
+    const userId = await ensureSeerrUser(s);
+    await seerrFetch(`/request/${m[1]}`, { method: 'DELETE', userId });
+    return send(res, 200, { ok: true });
+  }
+  return send(res, 404, { error: 'Okänd Seerr-väg' });
+}
+
+// ---------- qBittorrent ----------
+let qbSid = null;
+async function qbLogin() {
+  const r = await fetch(CFG.qbit + '/api/v2/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: CFG.qbit },
+    body: new URLSearchParams({ username: CFG.qbitUser, password: CFG.qbitPass }),
+  });
+  const cookie = r.headers.get('set-cookie') || '';
+  const m = cookie.match(/(?:SID|QBT_SID_\d+)=[^;]+/);
+  if (!m) throw Object.assign(new Error('Inloggning mot qBittorrent misslyckades'), { status: 502 });
+  qbSid = m[0];
+}
+async function qbFetch(p, form) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!qbSid) await qbLogin();
+    const r = await fetch(CFG.qbit + '/api/v2' + p, {
+      method: form ? 'POST' : 'GET',
+      headers: { Cookie: qbSid, Referer: CFG.qbit, ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
+      body: form ? new URLSearchParams(form) : undefined,
+    });
+    if (r.status === 403 || r.status === 401) { qbSid = null; continue; }
+    if (!r.ok) throw Object.assign(new Error(`qBittorrent ${r.status}`), { status: 502 });
+    const t = await r.text();
+    try { return JSON.parse(t); } catch { return t; }
+  }
+  throw Object.assign(new Error('qBittorrent nekade åtkomst'), { status: 502 });
+}
+
+async function qbitApi(req, res, s, sub) {
+  if (req.method === 'GET' && sub === '/torrents') {
+    const [list, transfer] = await Promise.all([qbFetch('/torrents/info?sort=added_on&reverse=true'), qbFetch('/transfer/info')]);
+    const torrents = list.map(t => ({
+      hash: t.hash, name: t.name, state: t.state, progress: t.progress, size: t.size,
+      dlspeed: t.dlspeed, upspeed: t.upspeed, eta: t.eta, category: t.category,
+      num_seeds: t.num_seeds, num_leechs: t.num_leechs, ratio: t.ratio,
+      added_on: t.added_on, completion_on: t.completion_on, amount_left: t.amount_left,
+    }));
+    return send(res, 200, {
+      torrents,
+      transfer: { dl: transfer.dl_info_speed, up: transfer.up_info_speed, status: transfer.connection_status },
+      canControl: !!s.isAdmin,
+    });
+  }
+  if (req.method === 'POST' && sub === '/action') {
+    if (!s.isAdmin) return send(res, 403, { error: 'Bara administratörer kan styra nedladdningar' });
+    const b = await readJson(req);
+    const hashes = (Array.isArray(b.hashes) ? b.hashes : [b.hashes]).filter(h => /^[a-f0-9]{40,64}$/i.test(String(h))).join('|');
+    if (!hashes) return send(res, 400, { error: 'Inga giltiga torrents' });
+    const map = { stop: '/torrents/stop', start: '/torrents/start', delete: '/torrents/delete', recheck: '/torrents/recheck' };
+    if (!map[b.action]) return send(res, 400, { error: 'Okänd åtgärd' });
+    const form = { hashes };
+    if (b.action === 'delete') form.deleteFiles = b.deleteFiles ? 'true' : 'false';
+    await qbFetch(map[b.action], form);
+    return send(res, 200, { ok: true });
+  }
+  return send(res, 404, { error: 'Okänd qBittorrent-väg' });
+}
+
+// ---------- inloggning ----------
+const loginAttempts = new Map();
+async function login(req, res) {
+  const ip = req.socket.remoteAddress;
+  const a = loginAttempts.get(ip) || { n: 0, t: Date.now() };
+  if (Date.now() - a.t > 15 * 60e3) { a.n = 0; a.t = Date.now(); }
+  if (a.n >= 10) return send(res, 429, { error: 'För många försök, vänta en stund' });
+  const b = await readJson(req);
+  const deviceId = crypto.randomBytes(12).toString('hex');
+  const r = await fetch(CFG.jellyfin + '/Users/AuthenticateByName', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: jfAuthHeader({ deviceId }) },
+    body: JSON.stringify({ Username: String(b.username || ''), Pw: String(b.password || '') }),
+  });
+  if (!r.ok) {
+    a.n++; loginAttempts.set(ip, a);
+    return send(res, 401, { error: 'Fel användarnamn eller lösenord' });
+  }
+  loginAttempts.delete(ip);
+  const d = await r.json();
+  const s = {
+    token: d.AccessToken, userId: d.User.Id, name: d.User.Name,
+    isAdmin: !!(d.User.Policy && d.User.Policy.IsAdministrator),
+    serverId: d.ServerId, deviceId, created: Date.now(), seerrUserId: null,
+  };
+  try { s.seerrUserId = await findSeerrUser(s.userId); } catch { /* Seerr nere — försök senare */ }
+  if (s.isAdmin && !CFG.jellyfinKey) {
+    try {
+      await fetch(CFG.jellyfin + '/Auth/Keys?app=Rularr', { method: 'POST', headers: { Authorization: jfAuthHeader(s) } });
+      const keys = await (await fetch(CFG.jellyfin + '/Auth/Keys', { headers: { Authorization: jfAuthHeader(s) } })).json();
+      const k = (keys.Items || []).filter(x => x.AppName === 'Rularr').pop();
+      if (k) { config.save({ services: { jellyfin: { apiKey: k.AccessToken } }, setupDone: true }); console.log('Jellyfin-API-nyckel skapad för Rularr'); }
+    } catch (e) { console.log('kunde inte skapa Jellyfin-API-nyckel:', e.message); }
+  }
+  const sid = crypto.randomBytes(24).toString('hex');
+  sessions.set(sid, s);
+  saveSessions();
+  const maxAge = 60 * 60 * 24 * 90;
+  send(res, 200, publicUser(s), {
+    'Set-Cookie': `mh_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${CFG.secureCookie || req.socket.encrypted ? '; Secure' : ''}`,
+  });
+}
+function publicUser(s) {
+  return {
+    name: s.name, userId: s.userId, isAdmin: s.isAdmin, deviceId: s.deviceId, hasSeerr: !!s.seerrUserId, streamToken: s.token,
+    // vilka delar som är påslagna – sidan döljer det som inte finns
+    features: { seerr: !!(CFG.seerr && CFG.seerrKey), downloads: !!CFG.qbit, activity: !!CFG.jellyfinKey, tvCast: true },
+    defaultQuality: CFG.defaultQuality,
+  };
+}
+async function logout(req, res) {
+  const sid = parseCookies(req).mh_sid;
+  const s = sid && sessions.get(sid);
+  if (s) {
+    fetch(CFG.jellyfin + '/Sessions/Logout', { method: 'POST', headers: { Authorization: jfAuthHeader(s) } }).catch(() => {});
+    sessions.delete(sid);
+    saveSessions();
+  }
+  send(res, 200, { ok: true }, { 'Set-Cookie': 'mh_sid=; Path=/; HttpOnly; Max-Age=0' });
+}
+
+// ---------- statiska filer ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+function serveStatic(req, res, pathname) {
+  let p = pathname === '/' ? '/index.html' : pathname;
+  const file = path.normalize(path.join(CFG.publicDir, p));
+  if (!file.startsWith(CFG.publicDir + path.sep)) return send(res, 403, 'Nej');
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) {
+      // SPA-fallback
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+      return fs.createReadStream(path.join(CFG.publicDir, 'index.html')).pipe(res);
+    }
+    const ext = path.extname(file);
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': st.size,
+      'Cache-Control': p.startsWith('/vendor/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+// ---------- aktivitet: vad tittar andra på ----------
+const ITEM_KEYS = ['Id', 'Name', 'Type', 'SeriesName', 'SeriesId', 'ParentIndexNumber', 'IndexNumber', 'ProductionYear', 'ImageTags', 'SeriesPrimaryImageTag', 'ParentThumbItemId', 'ParentThumbImageTag', 'BackdropImageTags', 'ParentBackdropItemId', 'ParentBackdropImageTags', 'RunTimeTicks'];
+const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
+async function jfAdmin(p) {
+  const r = await fetch(CFG.jellyfin + p, { headers: { Authorization: `MediaBrowser Token="${CFG.jellyfinKey}"` } });
+  if (!r.ok) throw Object.assign(new Error(`Jellyfin ${r.status}`), { status: 502 });
+  return r.json();
+}
+let recentCache = { t: 0, data: [] };
+async function recentlyWatched() {
+  if (Date.now() - recentCache.t < 60e3) return recentCache.data;
+  const users = (await jfAdmin('/Users')).filter(u => !u.Policy.IsDisabled);
+  const per = await Promise.all(users.map(async u => {
+    const d = await jfAdmin(`/Items?userId=${u.Id}&SortBy=DatePlayed&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=15&EnableTotalRecordCount=false&EnableImageTypes=Primary,Backdrop,Thumb`).catch(() => ({ Items: [] }));
+    const seen = new Set();
+    const out = [];
+    for (const it of d.Items) {
+      const ud = it.UserData || {};
+      if (!ud.LastPlayedDate) continue;
+      const key = it.SeriesId || it.Id; // en rad per serie och person
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        user: u.Name, userId: u.Id, date: ud.LastPlayedDate, played: !!ud.Played,
+        percent: ud.PlayedPercentage || (ud.PlaybackPositionTicks && it.RunTimeTicks ? ud.PlaybackPositionTicks / it.RunTimeTicks * 100 : 0),
+        item: pick(it, ITEM_KEYS),
+      });
+      if (out.length >= 6) break;
+    }
+    return out;
+  }));
+  const data = per.flat().sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 30);
+  recentCache = { t: Date.now(), data };
+  return data;
+}
+async function nowPlaying() {
+  const sessions = await jfAdmin('/Sessions?activeWithinSeconds=600');
+  return sessions.filter(s => s.NowPlayingItem && s.UserName).map(s => {
+    const ps = s.PlayState || {};
+    const ti = s.TranscodingInfo;
+    return {
+      user: s.UserName, userId: s.UserId, client: s.Client, device: s.DeviceName,
+      paused: !!ps.IsPaused, position: (ps.PositionTicks || 0) / 1e7,
+      duration: (s.NowPlayingItem.RunTimeTicks || 0) / 1e7,
+      method: ps.PlayMethod || null,
+      transcode: ti ? { video: ti.IsVideoDirect ? 'kopia' : ti.VideoCodec, audio: ti.IsAudioDirect ? 'kopia' : ti.AudioCodec, reasons: ti.TranscodeReasons } : null,
+      item: pick(s.NowPlayingItem, ITEM_KEYS),
+    };
+  });
+}
+async function activityApi(req, res, s) {
+  if (!CFG.jellyfinKey) return send(res, 200, { nowPlaying: [], recent: [], disabled: true });
+  const [now, recent] = await Promise.all([nowPlaying().catch(() => []), recentlyWatched().catch(() => [])]);
+  send(res, 200, { nowPlaying: now, recent, me: s.userId });
+}
+
+const admin = createAdmin({ config, send, readBody });
+const subprep = createSubprep({ CFG });
+
+// ---------- casting ----------
+const cast = createCast({ CFG, jfAuthHeader });
+async function castApi(req, res, s, sub, url) {
+  if (req.method === 'GET' && sub === '/devices') return send(res, 200, await cast.devices(url.searchParams.get('refresh') === '1'));
+  if (req.method === 'GET' && sub === '/status') return send(res, 200, await cast.status(s));
+  if (req.method === 'POST' && sub === '/play') return send(res, 200, await cast.play(s, await readJson(req)));
+  if (req.method === 'POST' && sub === '/control') return send(res, 200, await cast.control(s, await readJson(req)));
+  return send(res, 404, { error: 'Okänd cast-väg' });
+}
+
+// ---------- router ----------
+const server = http.createServer(async (req, res) => {
+  if (req.mhHandled) return; // redan omdirigerad till https
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  try {
+    if (p === '/api/health') return send(res, 200, { ok: true });
+    // första start: fråga bara efter Jellyfins adress, resten ställs in i webbgränssnittet
+    if (p === '/api/setup' && req.method === 'GET') {
+      let reachable = false, serverName = '';
+      try { const r = await fetch(CFG.jellyfin + '/System/Info/Public', { signal: AbortSignal.timeout(4000) }); const j = await r.json(); reachable = !!j.Id; serverName = j.ServerName || ''; } catch {}
+      return send(res, 200, { needsSetup: !reachable && !CFG.setupDone, jellyfinUrl: CFG.jellyfin, reachable, serverName });
+    }
+    if (p === '/api/setup' && req.method === 'POST') {
+      let reachableNow = false;
+      try { reachableNow = !!(await (await fetch(CFG.jellyfin + '/System/Info/Public', { signal: AbortSignal.timeout(4000) })).json()).Id; } catch {}
+      if (CFG.setupDone && reachableNow) return send(res, 403, { error: 'Redan inställt – ändra under Inställningar' });
+      const b = await readJson(req);
+      const u = String(b.jellyfinUrl || '').trim().replace(/\/+$/, '');
+      try {
+        const j = await (await fetch(u + '/System/Info/Public', { signal: AbortSignal.timeout(6000) })).json();
+        if (!j.Id) throw new Error('svarar inte som Jellyfin');
+        config.save({ services: { jellyfin: { url: u } } });
+        return send(res, 200, { ok: true, serverName: j.ServerName });
+      } catch (e) { return send(res, 400, { error: `Når inte Jellyfin på ${u}: ${e.cause?.code || e.message}` }); }
+    }
+    if (p === '/api/login' && req.method === 'POST') return await login(req, res);
+    if (p === '/api/logout' && req.method === 'POST') return await logout(req, res);
+
+    if (p.startsWith('/api/') || p.startsWith('/jf/')) {
+      let s = getSession(req);
+      // AirPlay/Chromecast-mottagare hämtar strömmen själva utan cookie, men URL:en
+      // innehåller användarens Jellyfin-token (som Jellyfin själv) — godkänn den för videovägar.
+      if (!s && /^\/jf\/videos\//i.test(p)) {
+        const t = url.searchParams.get('ApiKey') || url.searchParams.get('api_key') || url.searchParams.get('apiKey');
+        if (t) for (const v of sessions.values()) if (v.token === t) { s = v; break; }
+      }
+      if (!s) return send(res, 401, { error: 'Inte inloggad' });
+      if (p === '/api/me') return send(res, 200, publicUser(s));
+      if (p === '/api/clientlog' && req.method === 'POST') {
+        const b = await readJson(req);
+        for (const e of (b.events || []).slice(0, 200)) console.log(`[spelare] ${s.name} ${String(e).slice(0, 400)}`);
+        return send(res, 200, { ok: true });
+      }
+      if (p.startsWith('/jf/')) return await jellyfinProxy(req, res, s, req.url.slice(3));
+      if (p.startsWith('/api/seerr/')) return await seerrApi(req, res, s, p.slice('/api/seerr'.length), url);
+      if (p.startsWith('/api/qbit/')) return await qbitApi(req, res, s, p.slice('/api/qbit'.length));
+      if (p === '/api/activity') return await activityApi(req, res, s);
+      if (p.startsWith('/api/cast/')) return await castApi(req, res, s, p.slice('/api/cast'.length), url);
+      if (p === '/api/admin/subprep') return s.isAdmin ? send(res, 200, subprep.status()) : send(res, 403, { error: 'Kräver administratör' });
+      if (p.startsWith('/api/admin/')) return await admin.handle(req, res, s, p.slice('/api/admin'.length), url);
+      return send(res, 404, { error: 'Finns inte' });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Metod ej tillåten');
+    return serveStatic(req, res, p);
+  } catch (e) {
+    console.error(req.method, p, e.message);
+    if (!res.headersSent) send(res, e.status && e.status < 600 ? e.status : 500, { error: e.message });
+    else res.destroy();
+  }
+});
+server.requestTimeout = 0; // långa videoströmmar
+
+// ---------- http och https på samma port ----------
+// Samma port för http (hemnätet) och https (utifrån, om ett certifikat finns i /data/certs/rularr).
+// Första byten avgör: 0x16 = TLS-handskakning → https, annars vanlig http.
+const CERT_DIR = process.env.CERT_DIR || path.join(CFG.dataDir, 'certs', 'rularr');
+let httpsServer = null, certStamp = '';
+function loadCert() {
+  try {
+    const crt = path.join(CERT_DIR, 'fullchain.pem'), key = path.join(CERT_DIR, 'privkey.pem');
+    const stamp = String(fs.statSync(crt).mtimeMs) + String(fs.statSync(key).mtimeMs);
+    if (stamp === certStamp) return;
+    const opts = { cert: fs.readFileSync(crt), key: fs.readFileSync(key) };
+    if (httpsServer) httpsServer.setSecureContext(opts);
+    else {
+      httpsServer = https.createServer(opts, (req, res) => server.emit('request', req, res));
+      httpsServer.requestTimeout = 0;
+    }
+    certStamp = stamp;
+    console.log('https: certifikat laddat');
+  } catch (e) {
+    if (!httpsServer) console.log('https: inget certifikat än (' + e.code + ')');
+  }
+}
+loadCert();
+setInterval(loadCert, 60e3); // billig kontroll; laddar bara om när filen ändrats
+// vanlig http mot det publika namnet → skicka till https
+server.prependListener('request', (req, res) => {
+  const host = (req.headers.host || '').split(':')[0].toLowerCase();
+  if (!req.socket.encrypted && CFG.publicHost && host === CFG.publicHost && httpsServer) {
+    res.writeHead(301, { Location: `https://${req.headers.host}${req.url}` });
+    res.end();
+    req.mhHandled = true;
+  }
+});
+net.createServer(socket => {
+  socket.on('error', () => socket.destroy());
+  socket.once('data', buf => {
+    socket.pause();
+    socket.unshift(buf);
+    (buf[0] === 0x16 && httpsServer ? httpsServer : server).emit('connection', socket);
+    process.nextTick(() => socket.resume());
+  });
+}).listen(CFG.port, () => console.log(`Rularr lyssnar på :${CFG.port} (http + https)`));
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { server.close(); process.exit(0); });

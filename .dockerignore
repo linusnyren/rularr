@@ -1,0 +1,11 @@
+data/
+.env
+*.md
+installer/
+extras/
+docs/
+.github/
+install.sh
+docker-compose*.y*ml
+certs.sh
+.git

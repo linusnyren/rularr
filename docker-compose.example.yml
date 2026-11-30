@@ -1,0 +1,32 @@
+# Exempel: Rularr i samma Docker-nätverk som resten av arr-stacken.
+# Kopiera till docker-compose.yml, ändra nätverksnamnet och kör `docker compose up -d`.
+# Öppna sedan http://<server>:8585 – första gången frågar Rularr efter Jellyfins adress.
+services:
+  rularr:
+    image: ghcr.io/linusnyren/rularr:latest   # eller bygg själv: build: .
+    container_name: rularr
+    restart: unless-stopped
+    ports:
+      - "8585:8585"
+    environment:
+      TZ: Europe/Stockholm
+      # Allt nedan är valfritt – det går lika bra att fylla i under Inställningar → Anslutningar.
+      # JELLYFIN_URL: http://jellyfin:8096
+      # SEERR_URL: http://seerr:5055
+      # QBIT_URL: http://qbittorrent:8080
+      # QBIT_USER: admin
+      # QBIT_PASS: hemligt
+      # PUBLIC_HOST: media.example.com      # domän för https (se docs/https.md)
+    volumes:
+      - ./rularr-data:/data
+      # Valfritt: arr-tjänsternas konfigmappar (läsbara). Rularr hittar då API-nycklarna själv.
+      # Förväntad struktur: radarr/config.xml, sonarr/config.xml, prowlarr/config.xml,
+      #                     bazarr/config/config.yaml, seerr/settings.json
+      # - ./config:/arr-config:ro
+    networks: [arr]
+    # Casting till DLNA-tv:ar i hemnätet kräver host-nätverk (byt ut ports/networks mot):
+    # network_mode: host
+
+networks:
+  arr:
+    external: true                # nätverket där jellyfin, radarr, sonarr … redan finns

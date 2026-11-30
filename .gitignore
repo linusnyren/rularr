@@ -1,0 +1,6 @@
+# lokala installationer – innehåller lösenord, sessioner och certifikat
+data/
+.env
+docker-compose.yaml
+docker-compose.yml
+installer/node_modules/

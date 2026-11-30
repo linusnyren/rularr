@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installera Rularr</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="head">
+    <img src="/icon.svg" alt="" class="logo">
+    <div><h1>Rularr</h1><p class="muted">One place to rule them all – installation av hela mediastacken</p></div>
+  </header>
+
+  <ol class="steps" id="steps">
+    <li data-s="0" class="on">Tjänster</li><li data-s="1">Mappar</li><li data-s="2">Konto</li><li data-s="3">Granska</li><li data-s="4">Installera</li>
+  </ol>
+
+  <section class="card" data-step="0">
+    <h2>Vad vill du ha?</h2>
+    <p class="muted">Jellyfin och Rularr ingår alltid. Resten kan du lägga till eller ta bort senare.</p>
+    <div id="svcList" class="svc-list"></div>
+    <div id="envInfo" class="note"></div>
+  </section>
+
+  <section class="card" data-step="1" hidden>
+    <h2>Var ska allt ligga?</h2>
+    <label>Installationsmapp <small>inställningar och docker-compose.yml</small><input id="installDir" disabled></label>
+    <label>Mediamapp <small>filmer, serier och nedladdningar hamnar här</small><input id="mediaDir" placeholder="/srv/media"></label>
+    <p class="muted small">Mappstrukturen skapas automatiskt enligt TRaSH Guides: <code>media/movies</code>, <code>media/tv</code> och <code>torrents/</code> – på samma disk, så att filer flyttas direkt utan att kopieras.</p>
+    <label>Tidszon<input id="timezone"></label>
+  </section>
+
+  <section class="card" data-step="2" hidden>
+    <h2>Ditt konto</h2>
+    <p class="muted">Samma inloggning används i Jellyfin, qBittorrent och Seerr – och därmed i Rularr.</p>
+    <label>Användarnamn<input id="username" autocomplete="username"></label>
+    <label>Lösenord <small>minst 8 tecken</small><input id="password" type="password" autocomplete="new-password"></label>
+    <label>Lösenord igen<input id="password2" type="password" autocomplete="new-password"></label>
+    <details class="vpn" id="vpnBox">
+      <summary>Nedladdningar via VPN <span class="muted small">(valfritt, rekommenderas)</span></summary>
+      <label class="check"><input type="checkbox" id="vpnOn"> Skicka all torrenttrafik genom en WireGuard-VPN (gluetun)</label>
+      <label>Leverantör <small>t.ex. mullvad, protonvpn, nordvpn, ivpn, surfshark</small><input id="vpnProvider"></label>
+      <label>WireGuard privat nyckel<input id="vpnKey" type="password"></label>
+      <label>WireGuard-adress <small>t.ex. 10.64.1.2/32</small><input id="vpnAddr"></label>
+      <label>Land<input id="vpnCountry"></label>
+    </details>
+  </section>
+
+  <section class="card" data-step="3" hidden>
+    <h2>Granska</h2>
+    <div id="review" class="review"></div>
+    <div id="errors" class="errors"></div>
+  </section>
+
+  <section class="card" data-step="4" hidden>
+    <h2 id="runTitle">Installerar…</h2>
+    <div class="progress"><i id="bar"></i></div>
+    <ul id="stepsLog" class="log-steps"></ul>
+    <details class="raw"><summary>Visa detaljer</summary><pre id="rawLog"></pre></details>
+    <div id="done" hidden></div>
+  </section>
+
+  <nav class="nav">
+    <button class="btn" id="back" hidden>← Tillbaka</button>
+    <button class="btn primary" id="next">Nästa →</button>
+  </nav>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

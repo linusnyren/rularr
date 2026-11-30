@@ -1,0 +1,501 @@
+'use strict';
+/* Rularr – administration (bara för Jellyfin-administratörer). Använder hjälpare från app.js. */
+
+const ADM = { tab: 'overview', cfg: null };
+const svc = (id, path, opts = {}) => api(`/api/admin/svc/${id}${path}`, opts);
+async function svcForm(id, path, form) {
+  const r = await fetch(`/api/admin/svc/${id}${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 120)}`);
+}
+const humanize = k => String(k).replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
+
+// ---------------------------------------------------------------- allmänt formulär för JSON-inställningar
+// Bygger fält automatiskt (av/på, tal, text, listor, nästlade objekt). `featured` visas först med
+// svenska etiketter; resten ligger under "Alla inställningar" med sökfält. `readonly` skyddar fält
+// som kan låsa ute Rularr (portar, inloggning, sökvägar).
+function jsonForm(obj, { featured = {}, readonly = null, hide = ['id'] } = {}) {
+  const ro = k => (readonly instanceof RegExp ? readonly.test(k) : false);
+  const root = document.createElement('div');
+  root.className = 'jf-form';
+  const readers = [];
+
+  function field(key, val, label, path) {
+    const wrap = document.createElement('label');
+    wrap.className = 'fld';
+    wrap.dataset.search = (key + ' ' + label).toLowerCase();
+    const lock = ro(key);
+    const name = `<span class="fld-name">${esc(label)}${lock ? ' <span class="lock" title="Skyddad – ändras i tjänstens eget gränssnitt">🔒</span>' : ''}<small>${esc(key)}</small></span>`;
+    let input, get;
+    if (typeof val === 'boolean') {
+      wrap.classList.add('fld-bool');
+      wrap.innerHTML = name + `<input type="checkbox" class="switch" ${val ? 'checked' : ''} ${lock ? 'disabled' : ''}>`;
+      input = wrap.querySelector('input'); get = () => input.checked;
+    } else if (typeof val === 'number') {
+      wrap.innerHTML = name + `<input type="number" step="any" value="${val}" ${lock ? 'disabled' : ''}>`;
+      input = wrap.querySelector('input'); get = () => (input.value === '' ? val : Number(input.value));
+    } else if (Array.isArray(val) && val.every(x => typeof x !== 'object' || x === null)) {
+      wrap.innerHTML = name + `<input type="text" value="${esc(val.join(', '))}" placeholder="kommaseparerat" ${lock ? 'disabled' : ''}>`;
+      input = wrap.querySelector('input');
+      const nums = val.length && val.every(x => typeof x === 'number');
+      get = () => input.value.split(',').map(x => x.trim()).filter(Boolean).map(x => (nums ? Number(x) : x));
+    } else if (val !== null && typeof val === 'object') {
+      wrap.classList.add('fld-json');
+      wrap.innerHTML = name + `<textarea rows="4" spellcheck="false" ${lock ? 'disabled' : ''}>${esc(JSON.stringify(val, null, 2))}</textarea>`;
+      input = wrap.querySelector('textarea');
+      get = () => { try { return JSON.parse(input.value); } catch { throw new Error(`Ogiltig JSON i "${label}"`); } };
+    } else {
+      const s = val ?? '';
+      const long = String(s).length > 70;
+      wrap.innerHTML = name + (long ? `<textarea rows="3" ${lock ? 'disabled' : ''}>${esc(s)}</textarea>` : `<input type="text" value="${esc(s)}" ${lock ? 'disabled' : ''}>`);
+      input = wrap.querySelector('input,textarea');
+      get = () => (val === null && input.value === '' ? null : input.value);
+    }
+    readers.push({ path, get, original: val, input });
+    return wrap;
+  }
+
+  const featKeys = Object.keys(featured).filter(k => k in obj);
+  if (featKeys.length) {
+    const box = document.createElement('div');
+    box.className = 'fld-group featured';
+    featKeys.forEach(k => box.appendChild(field(k, obj[k], featured[k], [k])));
+    root.appendChild(box);
+  }
+  const rest = Object.keys(obj).filter(k => !hide.includes(k) && !(k in featured));
+  if (rest.length) {
+    const det = document.createElement('details');
+    det.className = 'all-settings';
+    det.innerHTML = `<summary>Alla inställningar <span class="muted">(${rest.length})</span></summary><input type="search" class="fld-search" placeholder="Sök inställning…">`;
+    const box = document.createElement('div');
+    box.className = 'fld-group';
+    rest.forEach(k => box.appendChild(field(k, obj[k], humanize(k), [k])));
+    det.appendChild(box);
+    det.querySelector('.fld-search').addEventListener('input', e => {
+      const q = e.target.value.toLowerCase();
+      box.querySelectorAll('.fld').forEach(f => { f.hidden = q && !f.dataset.search.includes(q); });
+    });
+    root.appendChild(det);
+  }
+  return {
+    el: root,
+    // hela objektet med ändringarna, och bara de ändrade fälten
+    read() {
+      const out = JSON.parse(JSON.stringify(obj));
+      const changed = {};
+      for (const r of readers) {
+        if (r.input.disabled) continue;
+        const v = r.get();
+        if (JSON.stringify(v) !== JSON.stringify(r.original)) { out[r.path[0]] = v; changed[r.path[0]] = v; }
+      }
+      return { full: out, changed };
+    },
+  };
+}
+
+// En inställningsresurs: hämta → formulär → spara
+async function resourceCard(container, { title, desc, load, save, featured, readonly, hide }) {
+  const card = document.createElement('section');
+  card.className = 'adm-card';
+  card.innerHTML = `<div class="adm-card-head"><h3>${esc(title)}</h3>${desc ? `<p class="muted">${esc(desc)}</p>` : ''}</div><div class="adm-card-body"><div class="spinner sm"></div></div>`;
+  container.appendChild(card);
+  const body = card.querySelector('.adm-card-body');
+  try {
+    const obj = await load();
+    const form = jsonForm(obj, { featured, readonly, hide });
+    body.innerHTML = '';
+    body.appendChild(form.el);
+    const bar = document.createElement('div');
+    bar.className = 'adm-actions';
+    bar.innerHTML = '<button class="btn btn-primary">Spara</button><span class="muted small save-msg"></span>';
+    body.appendChild(bar);
+    bar.querySelector('button').addEventListener('click', async e => {
+      const btn = e.currentTarget; const msg = bar.querySelector('.save-msg');
+      let data;
+      try { data = form.read(); } catch (err) { msg.textContent = err.message; return; }
+      if (!Object.keys(data.changed).length) { msg.textContent = 'Inget ändrat'; return; }
+      btn.disabled = true; msg.textContent = 'Sparar…';
+      try {
+        await save(data.full, data.changed);
+        msg.textContent = `✓ Sparat (${Object.keys(data.changed).length} ändring${Object.keys(data.changed).length > 1 ? 'ar' : ''})`;
+        Object.assign(obj, data.full);
+      } catch (err) { msg.textContent = 'Fel: ' + err.message; }
+      btn.disabled = false;
+    });
+  } catch (e) {
+    body.innerHTML = `<div class="empty">Kunde inte hämta: ${esc(e.message)}</div>`;
+  }
+  return card;
+}
+
+// ---------------------------------------------------------------- ram
+function openAdmin(tab) {
+  if (!state.me.isAdmin) return;
+  ADM.tab = tab || ADM.tab;
+  const el = $('#admin');
+  el.hidden = false;
+  document.body.style.overflow = 'hidden';
+  pushOverlay('admin', () => { el.hidden = true; if ($('#modal').hidden && $('#player').hidden) document.body.style.overflow = ''; });
+  renderAdminNav();
+  showAdminTab(ADM.tab);
+}
+const ADMIN_TABS = [
+  ['overview', 'Översikt', '◎'], ['users', 'Användare', '👥'], ['connections', 'Anslutningar', '🔌'],
+  ['jellyfin', 'Jellyfin', '▶'], ['seerr', 'Seerr', '★'], ['radarr', 'Radarr', '🎬'], ['sonarr', 'Sonarr', '📺'],
+  ['prowlarr', 'Prowlarr', '🔎'], ['bazarr', 'Bazarr', '💬'], ['qbittorrent', 'qBittorrent', '⇣'],
+];
+function renderAdminNav() {
+  $('#adminNav').innerHTML = ADMIN_TABS.map(([id, name, ico]) => `<button data-tab="${id}" class="${id === ADM.tab ? 'on' : ''}"><span class="ico">${ico}</span>${name}</button>`).join('');
+}
+$('#adminNav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showAdminTab(b.dataset.tab); });
+$('#adminClose').addEventListener('click', closeTop);
+
+async function showAdminTab(id) {
+  ADM.tab = id;
+  $$('#adminNav button').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
+  const c = $('#adminBody');
+  c.innerHTML = '';
+  c.scrollTop = 0;
+  const t = ADMIN_TABS.find(x => x[0] === id);
+  c.insertAdjacentHTML('beforeend', `<h2 class="adm-title">${t ? t[1] : ''}</h2>`);
+  try { await (ADMIN_VIEWS[id] || (() => {}))(c); } catch (e) { c.insertAdjacentHTML('beforeend', `<div class="empty">Fel: ${esc(e.message)}</div>`); }
+}
+
+// ---------------------------------------------------------------- vyer
+const ARR_RES = {
+  mediamanagement: ['Mediahantering', 'Import, mappar, papperskorg, behörigheter'],
+  naming: ['Namngivning', 'Hur filer och mappar döps'],
+  indexer: ['Indexering', 'RSS-intervall, minsta ålder, max storlek'],
+  downloadclient: ['Nedladdningar', 'Hantering av färdiga och misslyckade nedladdningar'],
+  ui: ['Gränssnitt', 'Datumformat och visning'],
+};
+const ACTIONS = {
+  jellyfin: [['Skanna bibliotek', () => svc('jellyfin', '/Library/Refresh', { method: 'POST' })]],
+  radarr: [['Sök saknade filmer', () => svc('radarr', '/command', { method: 'POST', body: { name: 'MissingMoviesSearch' } })], ['RSS-synk', () => svc('radarr', '/command', { method: 'POST', body: { name: 'RssSync' } })]],
+  sonarr: [['Sök saknade avsnitt', () => svc('sonarr', '/command', { method: 'POST', body: { name: 'MissingEpisodeSearch' } })], ['RSS-synk', () => svc('sonarr', '/command', { method: 'POST', body: { name: 'RssSync' } })]],
+  prowlarr: [['Testa alla indexerare', () => svc('prowlarr', '/indexer/testall', { method: 'POST' })]],
+  bazarr: [['Sök saknade undertexter', async () => {
+    await svc('bazarr', '/system/tasks?taskid=wanted_search_missing_subtitles_movies', { method: 'POST' });
+    await svc('bazarr', '/system/tasks?taskid=wanted_search_missing_subtitles_series', { method: 'POST' });
+  }]],
+  qbittorrent: [['Växla begränsad hastighet', () => svcForm('qbittorrent', '/transfer/toggleSpeedLimitsMode', {})]],
+};
+function actionButtons(id) {
+  return (ACTIONS[id] || []).map(([label], i) => `<button class="btn" data-act="${id}:${i}">${esc(label)}</button>`).join('');
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('#admin [data-act]'); if (!b) return;
+  const [id, i] = b.dataset.act.split(':');
+  b.disabled = true;
+  try { await ACTIONS[id][i][1](); toast(`${ACTIONS[id][i][0]}: startat`); } catch (err) { toast(err.message, true); }
+  b.disabled = false;
+});
+
+const ADMIN_VIEWS = {
+  async overview(c) {
+    const grid = document.createElement('div');
+    grid.className = 'svc-grid';
+    c.appendChild(grid);
+    grid.innerHTML = '<div class="spinner sm"></div>';
+    const [st, cfg] = await Promise.all([api('/api/admin/status'), api('/api/admin/config')]);
+    ADM.cfg = cfg;
+    grid.innerHTML = Object.entries(cfg.services).filter(([id]) => id !== 'homeassistant' || cfg.services[id].enabled).map(([id, s]) => {
+      const r = st[id];
+      const state = !s.enabled ? ['off', 'Avstängd'] : !r ? ['off', '–'] : r.ok ? ['ok', `v${String(r.version).replace(/^v/, '')} · ${r.ms} ms`] : ['bad', r.error];
+      return `<div class="svc-card ${state[0]}">
+        <div class="svc-top"><span class="dot ${state[0] === 'ok' ? 'ok' : state[0] === 'bad' ? 'bad' : ''}"></span><b>${esc(s.name)}</b></div>
+        <div class="muted small">${esc(state[1])}</div>
+        <div class="svc-actions">${s.enabled && r && r.ok ? actionButtons(id) : ''}${ADMIN_VIEWS[id] ? `<button class="btn ghost" data-goto="${id}">Inställningar →</button>` : ''}</div>
+      </div>`;
+    }).join('');
+    grid.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) showAdminTab(g.dataset.goto); });
+    // undertextförberedelse
+    const sp = await api('/api/admin/subprep').catch(() => null);
+    if (sp && sp.total) {
+      const pct = Math.round(sp.done / sp.total * 100);
+      c.insertAdjacentHTML('beforeend', `<section class="adm-card" style="margin-top:14px"><div class="adm-card-head"><h3>Undertexter förberedda</h3>
+        <p class="muted">Inbäddade undertexter plockas ut i förväg så att de finns direkt när någon spelar – stora filer tar annars flera minuter första gången.</p></div>
+        <div class="bar ok" style="margin:12px 0 6px"><i style="width:${pct}%"></i></div>
+        <div class="muted small">${sp.done} av ${sp.total} titlar klara (${pct} %)${sp.current ? ` · arbetar med ${esc(sp.current)}` : ''}${sp.paused ? ' · pausad medan någon tittar' : ''}</div></section>`);
+    }
+  },
+
+  async connections(c) {
+    const cfg = ADM.cfg = await api('/api/admin/config');
+    const top = document.createElement('div');
+    top.className = 'adm-actions';
+    top.innerHTML = `<button class="btn" id="admDetect">🔍 Hitta tjänster automatiskt</button><span class="muted small">${cfg.arrConfigMounted ? 'API-nycklar läses automatiskt från monterade konfigmappar.' : 'Tips: montera arr-tjänsternas konfigmappar på /arr-config så hittas API-nycklarna automatiskt.'}</span>`;
+    c.appendChild(top);
+    top.querySelector('#admDetect').addEventListener('click', async e => {
+      e.target.disabled = true;
+      try {
+        const r = await api('/api/admin/autodetect', { method: 'POST' });
+        const n = Object.values(r.found).filter(x => x.ok && !x.kept).length;
+        toast(n ? `Hittade ${n} tjänst${n > 1 ? 'er' : ''}` : 'Inga nya tjänster hittades');
+        showAdminTab('connections');
+      } catch (err) { toast(err.message, true); e.target.disabled = false; }
+    });
+    const FIELD = { url: 'Adress', apiKey: 'API-nyckel', username: 'Användarnamn', password: 'Lösenord', token: 'Token' };
+    for (const [id, s] of Object.entries(cfg.services)) {
+      const card = document.createElement('section');
+      card.className = 'adm-card conn';
+      card.innerHTML = `<div class="adm-card-head row-between"><h3>${esc(s.name)}</h3>${s.required ? '' : `<label class="fld-bool inline"><span>På</span><input type="checkbox" class="switch" data-en ${s.enabled ? 'checked' : ''}></label>`}</div>
+        <div class="fld-group">${Object.entries(s.fields).map(([f, v]) => `<label class="fld"><span class="fld-name">${FIELD[f] || f}${v.source ? `<small>${esc(v.source)}</small>` : ''}</span>
+          ${v.secret ? `<input type="password" data-f="${f}" placeholder="${v.set ? '•••••• (satt)' : 'saknas'}" autocomplete="new-password">` : `<input type="text" data-f="${f}" value="${esc(v.value || '')}">`}</label>`).join('')}</div>
+        <div class="adm-actions"><button class="btn" data-test>Testa</button><button class="btn btn-primary" data-save>Spara</button><span class="muted small conn-msg"></span></div>`;
+      c.appendChild(card);
+      const vals = () => Object.fromEntries([...card.querySelectorAll('[data-f]')].filter(i => i.value !== '').map(i => [i.dataset.f, i.value]));
+      card.querySelector('[data-test]').addEventListener('click', async () => {
+        const m = card.querySelector('.conn-msg'); m.textContent = 'Testar…';
+        const r = await api(`/api/admin/test/${id}`, { method: 'POST', body: vals() }).catch(e => ({ ok: false, error: e.message }));
+        m.textContent = r.ok ? `✓ Ansluten (v${String(r.version).replace(/^v/, '')}, ${r.ms} ms)` : `✗ ${r.error}`;
+      });
+      card.querySelector('[data-save]').addEventListener('click', async () => {
+        const m = card.querySelector('.conn-msg');
+        const patch = vals();
+        const en = card.querySelector('[data-en]'); if (en) patch.enabled = en.checked;
+        try { await api('/api/admin/config', { method: 'PUT', body: { services: { [id]: patch } } }); m.textContent = '✓ Sparat'; }
+        catch (e) { m.textContent = 'Fel: ' + e.message; }
+      });
+    }
+    // Rularrs egna inställningar
+    const g = document.createElement('section');
+    g.className = 'adm-card';
+    g.innerHTML = `<div class="adm-card-head"><h3>Rularr</h3></div><div class="fld-group">${Object.entries(cfg.general).map(([k, v]) => v.type === 'bool'
+      ? `<label class="fld fld-bool"><span class="fld-name">${esc(v.label)}</span><input type="checkbox" class="switch" data-g="${k}" ${v.value ? 'checked' : ''}></label>`
+      : `<label class="fld"><span class="fld-name">${esc(v.label)}</span><input type="text" data-g="${k}" value="${esc(v.value ?? '')}"></label>`).join('')}</div>
+      <div class="adm-actions"><button class="btn btn-primary">Spara</button><span class="muted small g-msg"></span></div>`;
+    c.appendChild(g);
+    g.querySelector('button').addEventListener('click', async () => {
+      const general = Object.fromEntries([...g.querySelectorAll('[data-g]')].map(i => [i.dataset.g, i.type === 'checkbox' ? i.checked : i.value]));
+      try { await api('/api/admin/config', { method: 'PUT', body: { general } }); g.querySelector('.g-msg').textContent = '✓ Sparat'; }
+      catch (e) { g.querySelector('.g-msg').textContent = 'Fel: ' + e.message; }
+    });
+  },
+
+  async users(c) {
+    const head = document.createElement('div');
+    head.className = 'adm-actions';
+    head.innerHTML = '<button class="btn btn-primary" id="newUserBtn">＋ Ny användare</button>';
+    c.appendChild(head);
+    const list = document.createElement('div');
+    list.className = 'user-list';
+    c.appendChild(list);
+    list.innerHTML = '<div class="spinner sm"></div>';
+    const [users, seerr] = await Promise.all([svc('jellyfin', '/Users'), svc('seerr', '/user?take=500').catch(() => ({ results: [] }))]);
+    const sMap = Object.fromEntries((seerr.results || []).map(u => [u.jellyfinUserId, u]));
+    const P = { REQUEST: 32, AUTO_APPROVE: 128, MANAGE_REQUESTS: 16 };
+    list.innerHTML = users.sort((a, b) => a.Name.localeCompare(b.Name, 'sv')).map(u => {
+      const su = sMap[u.Id];
+      const seen = u.LastActivityDate ? relTime(u.LastActivityDate) : 'aldrig';
+      return `<details class="user" data-id="${u.Id}">
+        <summary>${ava(u.Name)}<b>${esc(u.Name)}</b>
+          ${u.Policy.IsAdministrator ? '<span class="pill info">admin</span>' : ''}${u.Policy.IsDisabled ? '<span class="pill bad">avstängd</span>' : ''}
+          <span class="muted small" style="margin-left:auto">senast ${esc(seen)}</span></summary>
+        <div class="fld-group">
+          <label class="fld fld-bool"><span class="fld-name">Administratör</span><input type="checkbox" class="switch" data-pol="IsAdministrator" ${u.Policy.IsAdministrator ? 'checked' : ''}></label>
+          <label class="fld fld-bool"><span class="fld-name">Avstängd</span><input type="checkbox" class="switch" data-pol="IsDisabled" ${u.Policy.IsDisabled ? 'checked' : ''}></label>
+          <label class="fld fld-bool"><span class="fld-name">Får titta utanför hemmet</span><input type="checkbox" class="switch" data-pol="EnableRemoteAccess" ${u.Policy.EnableRemoteAccess ? 'checked' : ''}></label>
+          <label class="fld fld-bool"><span class="fld-name">Får koda om video</span><input type="checkbox" class="switch" data-pol="EnableVideoPlaybackTranscoding" ${u.Policy.EnableVideoPlaybackTranscoding ? 'checked' : ''}></label>
+          <label class="fld fld-bool"><span class="fld-name">Får ladda ner filer</span><input type="checkbox" class="switch" data-pol="EnableContentDownloading" ${u.Policy.EnableContentDownloading ? 'checked' : ''}></label>
+          <label class="fld fld-bool"><span class="fld-name">Ser alla bibliotek</span><input type="checkbox" class="switch" data-pol="EnableAllFolders" ${u.Policy.EnableAllFolders ? 'checked' : ''}></label>
+          ${su ? `<label class="fld fld-bool"><span class="fld-name">Seerr: får beställa</span><input type="checkbox" class="switch" data-sp="${P.REQUEST}" ${su.permissions & (P.REQUEST | 2) ? 'checked' : ''} ${su.permissions & 2 ? 'disabled' : ''}></label>
+          <label class="fld fld-bool"><span class="fld-name">Seerr: beställningar godkänns direkt</span><input type="checkbox" class="switch" data-sp="${P.AUTO_APPROVE}" ${su.permissions & (P.AUTO_APPROVE | 2) ? 'checked' : ''} ${su.permissions & 2 ? 'disabled' : ''}></label>`
+            : '<p class="muted small">Inget Seerr-konto än – skapas automatiskt vid första beställningen.</p>'}
+          <label class="fld"><span class="fld-name">Nytt lösenord</span><input type="password" data-pw autocomplete="new-password" placeholder="lämna tomt för att behålla"></label>
+        </div>
+        <div class="adm-actions"><button class="btn btn-primary" data-saveuser>Spara</button><button class="btn btn-danger" data-deluser>Ta bort</button><span class="muted small u-msg"></span></div>
+      </details>`;
+    }).join('');
+    list.addEventListener('click', async e => {
+      const d = e.target.closest('details.user'); if (!d) return;
+      const u = users.find(x => x.Id === d.dataset.id); const su = sMap[u.Id];
+      const msg = d.querySelector('.u-msg');
+      if (e.target.matches('[data-saveuser]')) {
+        try {
+          const pol = { ...u.Policy };
+          d.querySelectorAll('[data-pol]').forEach(i => { pol[i.dataset.pol] = i.checked; });
+          if (u.Id === state.me.userId && !pol.IsAdministrator) throw new Error('Du kan inte ta bort din egen adminbehörighet');
+          if (JSON.stringify(pol) !== JSON.stringify(u.Policy)) { await svc('jellyfin', `/Users/${u.Id}/Policy`, { method: 'POST', body: pol }); u.Policy = pol; }
+          const pw = d.querySelector('[data-pw]').value;
+          if (pw) { await svc('jellyfin', `/Users/${u.Id}/Password`, { method: 'POST', body: { NewPw: pw, ResetPassword: false } }); d.querySelector('[data-pw]').value = ''; }
+          if (su && !(su.permissions & 2)) {
+            let perms = su.permissions;
+            d.querySelectorAll('[data-sp]').forEach(i => { const bit = Number(i.dataset.sp); perms = i.checked ? perms | bit : perms & ~bit; });
+            if (perms !== su.permissions) { await svc('seerr', `/user/${su.id}/settings/permissions`, { method: 'POST', body: { permissions: perms } }); su.permissions = perms; }
+          }
+          msg.textContent = '✓ Sparat';
+        } catch (err) { msg.textContent = 'Fel: ' + err.message; }
+      }
+      if (e.target.matches('[data-deluser]')) {
+        if (u.Id === state.me.userId) return toast('Du kan inte ta bort dig själv', true);
+        if (!confirm(`Ta bort ${u.Name} permanent?\n\nTittarhistorik och inställningar i Jellyfin försvinner.`)) return;
+        try { await svc('jellyfin', `/Users/${u.Id}`, { method: 'DELETE' }); if (su) await svc('seerr', `/user/${su.id}`, { method: 'DELETE' }).catch(() => {}); toast(`${u.Name} borttagen`); showAdminTab('users'); }
+        catch (err) { msg.textContent = 'Fel: ' + err.message; }
+      }
+    });
+    $('#newUserBtn').addEventListener('click', () => {
+      if ($('#newUserForm')) return;
+      head.insertAdjacentHTML('afterend', `<section class="adm-card" id="newUserForm"><div class="adm-card-head"><h3>Ny användare</h3></div>
+        <div class="fld-group"><label class="fld"><span class="fld-name">Namn</span><input type="text" data-n autocomplete="off"></label>
+        <label class="fld"><span class="fld-name">Lösenord</span><input type="password" data-p autocomplete="new-password"></label>
+        <label class="fld fld-bool"><span class="fld-name">Administratör</span><input type="checkbox" class="switch" data-a></label>
+        <label class="fld fld-bool"><span class="fld-name">Får beställa i Seerr</span><input type="checkbox" class="switch" data-r checked></label></div>
+        <div class="adm-actions"><button class="btn btn-primary" data-create>Skapa</button><span class="muted small n-msg"></span></div></section>`);
+      const f = $('#newUserForm');
+      f.querySelector('[data-create]').addEventListener('click', async () => {
+        const name = f.querySelector('[data-n]').value.trim(), pw = f.querySelector('[data-p]').value;
+        const msg = f.querySelector('.n-msg');
+        if (!name) return (msg.textContent = 'Ange ett namn');
+        try {
+          const u = await svc('jellyfin', '/Users/New', { method: 'POST', body: { Name: name, Password: pw } });
+          if (f.querySelector('[data-a]').checked) await svc('jellyfin', `/Users/${u.Id}/Policy`, { method: 'POST', body: { ...u.Policy, IsAdministrator: true } });
+          if (state.me.features?.seerr) {
+            const imp = await svc('seerr', '/user/import-from-jellyfin', { method: 'POST', body: { jellyfinUserIds: [u.Id] } }).catch(() => null);
+            const su = Array.isArray(imp) ? imp[0] : null;
+            if (su && !f.querySelector('[data-r]').checked) await svc('seerr', `/user/${su.id}/settings/permissions`, { method: 'POST', body: { permissions: su.permissions & ~32 } }).catch(() => {});
+          }
+          toast(`${name} skapad`);
+          showAdminTab('users');
+        } catch (err) { msg.textContent = 'Fel: ' + err.message; }
+      });
+    });
+  },
+
+  async jellyfin(c) {
+    c.insertAdjacentHTML('beforeend', `<div class="adm-actions">${actionButtons('jellyfin')}</div>`);
+    await resourceCard(c, {
+      title: 'Uppspelning och omkodning', desc: 'Hårdvaruacceleration, HDR och prestanda',
+      load: () => svc('jellyfin', '/System/Configuration/encoding'),
+      save: o => svc('jellyfin', '/System/Configuration/encoding', { method: 'POST', body: o }),
+      featured: { HardwareAccelerationType: 'Hårdvaruacceleration (none, qsv, vaapi, nvenc, amf, videotoolbox, rkmpp)', EnableHardwareEncoding: 'Koda med hårdvara', AllowHevcEncoding: 'Tillåt HEVC-kodning', EnableTonemapping: 'Tonmappning (HDR → SDR)', EnableVppTonemapping: 'Intel VPP-tonmappning', EnableThrottling: 'Strypning av omkodning', EnableSegmentDeletion: 'Ta bort gamla segment', EncodingThreadCount: 'Antal trådar (-1 = auto)' },
+      readonly: /Path$|^TranscodingTempPath$|^VaapiDevice$|^QsvDevice$/,
+    });
+    await resourceCard(c, {
+      title: 'Server', desc: 'Namn, språk, metadata och bibliotek',
+      load: () => svc('jellyfin', '/System/Configuration'),
+      save: o => svc('jellyfin', '/System/Configuration', { method: 'POST', body: o }),
+      featured: { ServerName: 'Servernamn', PreferredMetadataLanguage: 'Språk för metadata (t.ex. sv)', MetadataCountryCode: 'Land för metadata (t.ex. SE)', UICulture: 'Språk i Jellyfins gränssnitt', LibraryMonitorDelay: 'Fördröjning innan nya filer läses in (s)', EnableFolderView: 'Visa mappvy' },
+      readonly: /Path$|IsStartupWizardCompleted|PreviousVersion|^CachePath$|^MetadataPath$/,
+    });
+  },
+
+  async seerr(c) {
+    await pendingRequests(c);
+    await resourceCard(c, {
+      title: 'Allmänt', desc: 'Namn, inloggning och vad som visas',
+      load: () => svc('seerr', '/settings/main'),
+      save: ({ apiKey, ...o }) => svc('seerr', '/settings/main', { method: 'POST', body: o }), // apiKey är skrivskyddad i Seerr
+      featured: { applicationTitle: 'Namn', hideAvailable: 'Dölj sådant som redan finns', hideRequested: 'Dölj sådant som redan beställts', partialRequestsEnabled: 'Tillåt beställning av enskilda säsonger', discoverRegion: 'Region för upptäck (t.ex. SE)', locale: 'Språk' },
+      readonly: /^apiKey$/,
+    });
+  },
+
+  radarr: c => arrView(c, 'radarr'),
+  sonarr: c => arrView(c, 'sonarr'),
+
+  async prowlarr(c) {
+    c.insertAdjacentHTML('beforeend', `<div class="adm-actions">${actionButtons('prowlarr')}</div>`);
+    const card = document.createElement('section');
+    card.className = 'adm-card';
+    card.innerHTML = '<div class="adm-card-head"><h3>Indexerare</h3><p class="muted">Synkas automatiskt till Radarr och Sonarr</p></div><div class="adm-card-body"><div class="spinner sm"></div></div>';
+    c.appendChild(card);
+    const [idx, status] = await Promise.all([svc('prowlarr', '/indexer'), svc('prowlarr', '/indexerstatus').catch(() => [])]);
+    const failing = new Set(status.map(s => s.indexerId));
+    card.querySelector('.adm-card-body').innerHTML = idx.map(i => `<div class="list-row" data-id="${i.id}">
+      <span class="dot ${failing.has(i.id) ? 'bad' : i.enable ? 'ok' : ''}"></span><b>${esc(i.name)}</b><span class="muted small">${esc(i.protocol)} · ${esc(i.privacy || '')}</span>
+      <button class="btn ghost sm" data-itest>Testa</button><input type="checkbox" class="switch" data-ien ${i.enable ? 'checked' : ''} title="På/av"></div>`).join('') || '<div class="empty">Inga indexerare</div>';
+    card.addEventListener('change', async e => {
+      if (!e.target.matches('[data-ien]')) return;
+      const row = e.target.closest('[data-id]'); const i = idx.find(x => x.id == row.dataset.id);
+      try { await svc('prowlarr', `/indexer/${i.id}`, { method: 'PUT', body: { ...i, enable: e.target.checked } }); i.enable = e.target.checked; toast(`${i.name}: ${i.enable ? 'på' : 'av'}`); }
+      catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
+    });
+    card.addEventListener('click', async e => {
+      if (!e.target.matches('[data-itest]')) return;
+      const row = e.target.closest('[data-id]'); const i = idx.find(x => x.id == row.dataset.id);
+      e.target.textContent = '…';
+      try { await svc('prowlarr', '/indexer/test', { method: 'POST', body: i }); e.target.textContent = '✓ OK'; }
+      catch (err) { e.target.textContent = '✗ Fel'; toast(`${i.name}: ${err.message}`, true); }
+    });
+    await resourceCard(c, { title: 'Gränssnitt', load: () => svc('prowlarr', '/config/ui'), save: o => svc('prowlarr', `/config/ui/${o.id}`, { method: 'PUT', body: o }) });
+  },
+
+  async bazarr(c) {
+    c.insertAdjacentHTML('beforeend', `<div class="adm-actions">${actionButtons('bazarr')}</div>`);
+    const all = await svc('bazarr', '/system/settings');
+    await resourceCard(c, {
+      title: 'Undertexter', desc: 'Källor, språk och hur Bazarr letar',
+      load: async () => all.general,
+      save: async (_full, changed) => {
+        const form = new URLSearchParams();
+        for (const [k, v] of Object.entries(changed)) {
+          if (Array.isArray(v)) v.forEach(x => form.append(`settings-general-${k}`, x));
+          else form.append(`settings-general-${k}`, typeof v === 'boolean' ? String(v) : v ?? '');
+        }
+        await svcForm('bazarr', '/system/settings', form);
+      },
+      featured: { enabled_providers: 'Källor (kommaseparerat)', ignore_pgs_subs: 'Ignorera inbyggda bildundertexter (PGS)', ignore_vobsub_subs: 'Ignorera inbyggda DVD-undertexter (VobSub)', use_embedded_subs: 'Räkna inbyggda undertexter', adaptive_searching: 'Glesare sökning efter ett tag', upgrade_subs: 'Uppgradera undertexter', days_to_upgrade_subs: 'Dagar att leta efter bättre undertexter', minimum_score: 'Minsta poäng för filmer', minimum_score_movie: 'Minsta poäng för filmer' },
+      readonly: /^(base_url|ip|port|instance_name|flask_secret_key|branch|path_mappings|path_mappings_movie|page_size|theme|update_restart|chmod|chmod_enabled|debug)$/,
+    });
+  },
+
+  async qbittorrent(c) {
+    c.insertAdjacentHTML('beforeend', `<div class="adm-actions">${actionButtons('qbittorrent')}<span class="muted small" id="altSpeed"></span></div>`);
+    svc('qbittorrent', '/transfer/speedLimitsMode').then(m => { $('#altSpeed').textContent = Number(m) === 1 ? 'Begränsad hastighet är PÅ' : 'Begränsad hastighet är av'; }).catch(() => {});
+    await resourceCard(c, {
+      title: 'Inställningar', desc: 'Hastighet, köer och seedning. Hastigheter i byte/s (0 = obegränsat).',
+      load: () => svc('qbittorrent', '/app/preferences'),
+      save: (_full, changed) => svcForm('qbittorrent', '/app/setPreferences', { json: JSON.stringify(changed) }),
+      featured: { dl_limit: 'Max nedladdning (byte/s)', up_limit: 'Max uppladdning (byte/s)', alt_dl_limit: 'Begränsad nedladdning (byte/s)', alt_up_limit: 'Begränsad uppladdning (byte/s)', queueing_enabled: 'Köhantering', max_active_downloads: 'Max aktiva nedladdningar', max_active_uploads: 'Max aktiva uppladdningar', max_active_torrents: 'Max aktiva torrents', max_ratio_enabled: 'Sluta seeda vid ratio', max_ratio: 'Ratio', max_seeding_time_enabled: 'Sluta seeda efter tid', max_seeding_time: 'Seedtid (minuter)' },
+      readonly: /^(web_ui|bypass|alternative_webui|save_path|temp_path|export_dir|listen_port|current_network_interface|current_interface|ssl_)/,
+    });
+  },
+};
+
+async function arrView(c, id) {
+  c.insertAdjacentHTML('beforeend', `<div class="adm-actions">${actionButtons(id)}</div>`);
+  const info = document.createElement('section');
+  info.className = 'adm-card';
+  info.innerHTML = '<div class="adm-card-head"><h3>Bibliotek och klienter</h3></div><div class="adm-card-body"><div class="spinner sm"></div></div>';
+  c.appendChild(info);
+  const [roots, profiles, clients, indexers] = await Promise.all([svc(id, '/rootfolder'), svc(id, '/qualityprofile'), svc(id, '/downloadclient'), svc(id, '/indexer')]);
+  info.querySelector('.adm-card-body').innerHTML = `
+    <h4>Mappar</h4>${roots.map(r => `<div class="list-row"><b>${esc(r.path)}</b><span class="muted small">${fmtBytes(r.freeSpace)} ledigt</span>${r.accessible === false ? '<span class="pill bad">nås inte</span>' : ''}</div>`).join('')}
+    <h4>Kvalitetsprofiler</h4><div class="chips">${profiles.map(p => `<span class="chip">${esc(p.name)}</span>`).join('')}</div>
+    <h4>Nedladdningsklienter</h4>${clients.map(d => `<div class="list-row" data-dc="${d.id}"><span class="dot ${d.enable ? 'ok' : ''}"></span><b>${esc(d.name)}</b><span class="muted small">${esc(d.implementationName || d.implementation)}</span><input type="checkbox" class="switch" ${d.enable ? 'checked' : ''}></div>`).join('')}
+    <h4>Indexerare <span class="muted small">(styrs från Prowlarr)</span></h4>${indexers.map(i => `<div class="list-row"><span class="dot ${i.enableRss || i.enableAutomaticSearch ? 'ok' : ''}"></span><b>${esc(i.name)}</b><span class="muted small">${[i.enableRss && 'RSS', i.enableAutomaticSearch && 'automatisk sökning', i.enableInteractiveSearch && 'manuell sökning'].filter(Boolean).join(' · ')}</span></div>`).join('')}`;
+  info.addEventListener('change', async e => {
+    const row = e.target.closest('[data-dc]'); if (!row) return;
+    const d = clients.find(x => x.id == row.dataset.dc);
+    try { await svc(id, `/downloadclient/${d.id}`, { method: 'PUT', body: { ...d, enable: e.target.checked } }); d.enable = e.target.checked; toast(`${d.name}: ${d.enable ? 'på' : 'av'}`); }
+    catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
+  });
+  for (const [res, [title, desc]] of Object.entries(ARR_RES)) {
+    await resourceCard(c, { title, desc, load: () => svc(id, `/config/${res}`), save: o => svc(id, `/config/${res}/${o.id}`, { method: 'PUT', body: o }) });
+  }
+}
+
+// Beställningar som väntar på godkännande (Seerr-fliken och startsidan)
+async function pendingRequests(c) {
+  const card = document.createElement('section');
+  card.className = 'adm-card';
+  card.innerHTML = '<div class="adm-card-head"><h3>Väntar på godkännande</h3></div><div class="adm-card-body"><div class="spinner sm"></div></div>';
+  c.appendChild(card);
+  const d = await api('/api/seerr/requests?take=50&filter=pending');
+  const pend = d.results.filter(r => r.status === 1);
+  card.querySelector('.adm-card-body').innerHTML = pend.length ? pend.map(r => `<div class="list-row" data-rid="${r.id}">
+    ${r.posterPath ? `<img class="mini-poster" src="${tmdbImg(r.posterPath, 'w92')}" alt="">` : ''}<b>${esc(r.title)}</b><span class="muted small">${esc(r.requestedBy || '')} · ${relTime(r.createdAt)}</span>
+    <button class="btn sm" data-approve>Godkänn</button><button class="btn ghost sm btn-danger" data-decline>Neka</button></div>`).join('') : '<div class="empty">Inget väntar.</div>';
+  card.addEventListener('click', e => handleRequestDecision(e, () => card.remove()));
+}
+async function handleRequestDecision(e, onEmpty) {
+  const b = e.target.closest('[data-approve],[data-decline]'); if (!b) return;
+  const row = b.closest('[data-rid]');
+  b.disabled = true;
+  try {
+    await svc('seerr', `/request/${row.dataset.rid}/${b.matches('[data-approve]') ? 'approve' : 'decline'}`, { method: 'POST' });
+    toast(b.matches('[data-approve]') ? 'Godkänd – letar efter release' : 'Nekad');
+    row.remove();
+    if (typeof loadRequests === 'function') loadRequests();
+  } catch (err) { toast(err.message, true); b.disabled = false; }
+}

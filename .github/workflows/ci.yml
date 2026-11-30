@@ -1,0 +1,29 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Syntax
+        run: |
+          for f in server.js cast.js config.js admin.js subprep.js public/*.js installer/*.js installer/lib/*.js installer/web/*.js; do node --check "$f"; done
+      - name: Shell
+        run: bash -n install.sh && bash -n extras/certbot/certs.sh
+      - name: Compose generator
+        run: |
+          node -e "const c=require('./installer/lib/compose');const a={...c.defaults(),password:'testpassword'};const g=c.generate(a);if(!g.compose.includes('rularr:'))process.exit(1);console.log(Object.keys(g.ports).join(', '))"
+      - name: Build images
+        run: |
+          docker build -t rularr:ci .
+          docker build -t rularr-installer:ci installer
+      - name: Smoke test
+        run: |
+          docker run -d --name r -p 8585:8585 rularr:ci
+          for i in $(seq 1 20); do curl -fs localhost:8585/api/health && break; sleep 1; done
+          curl -fs localhost:8585/api/setup | grep -q needsSetup

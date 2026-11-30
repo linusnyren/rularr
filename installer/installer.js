@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// Rularr-installationen.
+//   node installer.js web    – guide i webbläsaren (standard), port 8590
+//   node installer.js cli    – samma frågor i terminalen
+//   node installer.js apply <svar.json> – utan frågor (för automatisering)
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const readline = require('node:readline/promises');
+const { SERVICES, defaults, validate } = require('./lib/compose');
+const { deploy, detectEnv } = require('./lib/deploy');
+
+const mode = process.argv[2] || 'web';
+
+function baseAnswers() {
+  const a = defaults();
+  const env = detectEnv();
+  if (process.env.RULARR_DIR) a.installDir = process.env.RULARR_DIR;
+  if (process.env.RULARR_IMAGE) a.rularrImage = process.env.RULARR_IMAGE;
+  if (process.env.RULARR_PROJECT) a.project = process.env.RULARR_PROJECT;
+  if (process.env.RULARR_PORT_OFFSET) a.portOffset = Number(process.env.RULARR_PORT_OFFSET);
+  if (process.env.TZ) a.timezone = process.env.TZ;
+  if (env.uid != null) { a.puid = env.uid; a.pgid = env.gid; }
+  a.hwaccel = { dri: env.dri, renderGid: env.renderGid };
+  return { a, env };
+}
+
+function summary(res, host) {
+  const L = ['', '✅ Klart!', ''];
+  L.push(`  Rularr:    http://${host}:${res.ports.rularr}   ← börja här, logga in med ditt konto`);
+  for (const [id, p] of Object.entries(res.ports)) if (id !== 'rularr' && id !== 'flaresolverr') L.push(`  ${SERVICES[id].name.padEnd(10)} http://${host}:${p}`);
+  if (res.qbitPassword) L.push('', `  qBittorrent har fått ett eget lösenord (ditt innehåller tecken som Radarr/Sonarr inte klarar): ${res.qbitPassword}`, '  Det står också i .env (QBIT_PASSWORD).');
+  if (res.manual.length) { L.push('', '⚠️  Gör detta för hand:'); res.manual.forEach(m => L.push('   - ' + m)); }
+  L.push('', 'Nästa steg: lägg till indexerare (sökkällor) i Prowlarr – de synkas sedan automatiskt till Radarr och Sonarr.');
+  return L.join('\n');
+}
+function hostIp() {
+  for (const list of Object.values(os.networkInterfaces())) for (const x of list || []) if (x.family === 'IPv4' && !x.internal && !/^172\.(1[7-9]|2\d|3[01])\./.test(x.address)) return x.address;
+  return 'localhost';
+}
+
+// ---------------------------------------------------------------- terminal
+async function cli() {
+  const { a, env } = baseAnswers();
+  // riktig terminal: fråga en i taget. Svar via pipe (automatisering): läs alla rader i förväg.
+  let rl = null, piped = null;
+  if (process.stdin.isTTY) rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  else { let all = ''; for await (const c of process.stdin) all += c; piped = all.split(/\r?\n/); }
+  const ask = async (qq, def) => {
+    const prompt = `${qq}${def !== undefined && def !== '' ? ` [${def}]` : ''}: `;
+    let v;
+    if (rl) v = (await rl.question(prompt)).trim();
+    else { v = (piped.length ? piped.shift() : '').trim(); console.log(prompt + (/(lösen|nyckel)/i.test(qq) ? '••••' : v)); }
+    return v || def;
+  };
+  const yes = async (qq, def) => /^(j|ja|y|yes)$/i.test(await ask(qq + ' (j/n)', def ? 'j' : 'n'));
+  console.log('\n🜂  Rularr – installation av hela arr-stacken\n');
+  if (!env.docker || !env.compose) { console.log('❌ Docker med Compose behövs. Se https://docs.docker.com/get-docker/'); process.exit(1); }
+  a.installDir = await ask('Installationsmapp (config och docker-compose.yml)', a.installDir);
+  a.mediaDir = await ask('Mediamapp (filmer, serier och nedladdningar)', a.mediaDir);
+  a.timezone = await ask('Tidszon', a.timezone);
+  console.log('\nVilka tjänster vill du ha? (Jellyfin och Rularr ingår alltid)');
+  for (const [id, s] of Object.entries(SERVICES)) if (!s.required) a.services[id] = await yes(`  ${s.name} – ${s.desc}`, a.services[id]);
+  console.log('\nKonto – används för Jellyfin, qBittorrent och Seerr (och därmed Rularr)');
+  a.username = await ask('Användarnamn', a.username);
+  a.password = await ask('Lösenord (minst 8 tecken)', '');
+  if (a.services.qbittorrent && await yes('Skicka nedladdningar via VPN (WireGuard, t.ex. Mullvad/Proton)?', false)) {
+    a.vpn.enabled = true;
+    a.vpn.provider = await ask('  VPN-leverantör (gluetun-namn)', a.vpn.provider);
+    a.vpn.privateKey = await ask('  WireGuard privat nyckel', '');
+    a.vpn.addresses = await ask('  WireGuard-adress (t.ex. 10.64.1.2/32)', '');
+    a.vpn.countries = await ask('  Land', a.vpn.countries);
+  }
+  const errors = validate(a);
+  if (errors.length) { console.log('\n❌ ' + errors.join('\n❌ ')); process.exit(1); }
+  if (!(await yes('\nInstallera nu?', true))) process.exit(0);
+  if (rl) rl.close();
+  const res = await deploy(a, (type, msg) => console.log(type === 'step' ? `\n▶ ${msg}` : type === 'ok' ? `  ✓ ${msg}` : type === 'warn' ? `  ⚠ ${msg}` : `    ${msg}`));
+  console.log(summary(res, process.env.RULARR_HOST || hostIp()));
+}
+
+// ---------------------------------------------------------------- webbguide
+function web() {
+  const port = Number(process.env.INSTALLER_PORT || 8590);
+  const WEB = path.join(__dirname, 'web');
+  let running = null; const events = []; const clients = new Set();
+  const push = (type, msg) => { const e = { type, msg, t: Date.now() }; events.push(e); for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`); };
+  http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const json = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+    if (url.pathname === '/api/defaults') { const { a, env } = baseAnswers(); return json(200, { answers: a, env, services: SERVICES, host: process.env.RULARR_HOST || hostIp() }); }
+    if (url.pathname === '/api/install' && req.method === 'POST') {
+      if (running) return json(409, { error: 'Installationen pågår redan' });
+      let body = ''; for await (const c of req) body += c;
+      const { a } = baseAnswers(); const inp = JSON.parse(body || '{}');
+      const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, hwaccel: a.hwaccel };
+      if (process.env.RULARR_DIR) ans.installDir = process.env.RULARR_DIR; // mappen är monterad – får inte ändras här
+      const errors = validate(ans);
+      if (errors.length) return json(400, { errors });
+      events.length = 0;
+      running = deploy(ans, push).then(r => { push('done', JSON.stringify({ ...r, host: process.env.RULARR_HOST || hostIp() })); }).catch(e => push('error', e.message)).finally(() => { running = null; });
+      return json(202, { ok: true });
+    }
+    if (url.pathname === '/api/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      events.forEach(e => res.write(`data: ${JSON.stringify(e)}\n\n`));
+      clients.add(res); req.on('close', () => clients.delete(res));
+      return;
+    }
+    const f = path.join(WEB, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
+    if (!f.startsWith(WEB) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }[path.extname(f)] || 'application/octet-stream' });
+    fs.createReadStream(f).pipe(res);
+  }).listen(port, () => console.log(`\n🜂  Rularr-installationen: öppna http://${process.env.RULARR_HOST || hostIp()}:${port} i webbläsaren\n`));
+}
+
+// ---------------------------------------------------------------- utan frågor
+async function apply(file) {
+  const { a } = baseAnswers();
+  const inp = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, hwaccel: inp.hwaccel || a.hwaccel };
+  const errors = validate(ans);
+  if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
+  const res = await deploy(ans, (type, msg) => console.log(`[${type}] ${msg}`));
+  console.log(summary(res, process.env.RULARR_HOST || hostIp()));
+  if (res.manual.length) process.exitCode = 2;
+}
+
+if (mode === 'cli') cli().catch(e => { console.error('❌', e.message); process.exit(1); });
+else if (mode === 'apply') apply(process.argv[3]).catch(e => { console.error('❌', e.message); process.exit(1); });
+else web();

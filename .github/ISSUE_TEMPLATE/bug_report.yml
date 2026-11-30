@@ -1,0 +1,26 @@
+name: 🐞 Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened?, description: What did you do, what did you expect, and what happened instead? }
+    validations: { required: true }
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Playback, AirPlay / casting, Library / home page, Seerr requests, Downloads, Admin settings, Installer, Other]
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes: { label: Device and browser, placeholder: "iPhone 15, iOS 18.7, Safari" }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`docker logs rularr --tail 200` – remove anything private"
+      render: text
+  - type: input
+    id: version
+    attributes: { label: Rularr version / image tag }

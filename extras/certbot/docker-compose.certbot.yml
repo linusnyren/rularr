@@ -1,0 +1,16 @@
+# Valfritt: gratis Let's Encrypt-certifikat för Rularr (https på samma port som http).
+# Kräver att port 80 på domänen når den här datorn (HTTP-01). Kör tillsammans med din compose-fil:
+#   docker compose -f docker-compose.yml -f extras/certbot/docker-compose.certbot.yml up -d
+# Om port 80 redan används av något annat: låt den tjänsten skicka vidare
+# /.well-known/acme-challenge/ till http://<den här datorn>:8089 (se docs/https.md).
+services:
+  rularr-certs:
+    image: certbot/certbot:v3.1.0
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["/bin/sh", "/certs.sh"]
+    environment:
+      CERT_DOMAIN: media.example.com      # ← ditt domännamn
+    volumes:
+      - ./extras/certbot/certs.sh:/certs.sh:ro
+      - ./rularr-data/certs:/etc/letsencrypt   # samma mapp som Rularrs /data/certs

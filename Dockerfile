@@ -1,0 +1,16 @@
+# Rularr – one place to rule them all.
+# Jellyfin-bibliotek och uppspelning, Seerr, qBittorrent och administration av hela arr-stacken.
+FROM node:22-alpine
+LABEL org.opencontainers.image.title="Rularr" \
+      org.opencontainers.image.description="One place to rule them all – Jellyfin, Seerr, qBittorrent and the *arr stack in one web app" \
+      org.opencontainers.image.licenses="MIT"
+WORKDIR /app
+ENV NODE_ENV=production PORT=8585 DATA_DIR=/data
+COPY server.js cast.js config.js admin.js subprep.js ./
+COPY public ./public
+RUN mkdir -p /data && chown node:node /data
+USER node
+VOLUME ["/data"]
+EXPOSE 8585
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- "http://127.0.0.1:${PORT}/api/health" || exit 1
+CMD ["node", "server.js"]

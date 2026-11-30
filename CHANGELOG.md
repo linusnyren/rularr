@@ -1,0 +1,15 @@
+# Changelog
+
+## 2.0.0 – Rularr
+
+First public version (previously an internal project called Mediahub).
+
+- Renamed to **Rularr – one place to rule them all**
+- Installer: web wizard and CLI that install and wire up the whole stack
+- Administration: users and settings for Jellyfin, Seerr, Radarr, Sonarr, Prowlarr, Bazarr and qBittorrent
+- First-run setup, settings in the UI, auto-discovery of services and API keys
+- Cinematic home page with hero banner
+- Safari player: Dolby Vision, HDR10+, Atmos, lossless audio, HLS subtitles, AirPlay, automatic quality
+- Background preparation of embedded subtitles
+- Casting to DLNA TVs and Apple TV (Home Assistant)
+- http + https on the same port, Let's Encrypt helper
