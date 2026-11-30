@@ -109,7 +109,13 @@ struct SeerrCard: View {
     var body: some View {
         NavigationLink(value: Route.seerr(item.mediaType ?? "movie", item.id)) {
             ZStack(alignment: .topLeading) {
-                RemoteImage(url: API.tmdb(item.posterPath)).frame(width: width, height: width * 1.5)
+                if item.posterPath == nil {
+                    // no poster: show the title instead of an empty card
+                    Text(item.displayTitle).font(.headline).multilineTextAlignment(.center).padding(16)
+                        .frame(width: width, height: width * 1.5).background(Color.white.opacity(0.08))
+                } else {
+                    RemoteImage(url: API.tmdb(item.posterPath)).frame(width: width, height: width * 1.5)
+                }
                 if let s = item.mediaInfo?.status, s >= 2 {
                     Text(s >= 5 ? L("Available") : L("Requested")).font(.caption2.bold())
                         .padding(.horizontal, 10).padding(.vertical, 4)

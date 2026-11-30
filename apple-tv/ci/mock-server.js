@@ -2,7 +2,8 @@
 // A stand-in for Rularr used by the Apple TV app's UI tests in CI: the same endpoints the app calls, with fictional
 // titles, generated artwork, a friend's shared library and a short HLS stream with subtitles.
 //   node mock-server.js [port]      (default 8585)
-// TV sign-in: the code is "approved" after a few polls, like someone typing it on their phone.
+// TV sign-in: the code is "approved" after a few polls, like someone typing it on their phone. Password: demo / demo.
+// Also usable as the demo server for App Review (docs/app-store.md) – everything in it is fictional or generated.
 'use strict';
 const http = require('node:http');
 const fs = require('node:fs');
@@ -152,7 +153,17 @@ http.createServer((req, res) => {
     if (++polls < 4) return json(res, 202, { pending: true });
     return json(res, 200, me(), { 'Set-Cookie': 'mh_sid=mock; Path=/; HttpOnly' });
   }
-  if (p === '/api/login' && req.method === 'POST') return json(res, 200, me(), { 'Set-Cookie': 'mh_sid=mock; Path=/; HttpOnly' });
+  if (p === '/api/login' && req.method === 'POST') {
+    // demo account for App Review: demo / demo
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 1e4) req.destroy(); });
+    req.on('end', () => {
+      let b = {}; try { b = JSON.parse(body); } catch {}
+      if (String(b.username).toLowerCase() === 'demo' && b.password === 'demo') return json(res, 200, me(), { 'Set-Cookie': 'mh_sid=mock; Path=/; HttpOnly' });
+      json(res, 401, { error: 'Wrong username or password (the demo account is demo / demo)' });
+    });
+    return;
+  }
   if (p === '/api/logout') return json(res, 200, { ok: true }, { 'Set-Cookie': 'mh_sid=; Path=/; Max-Age=0' });
   if (!signedIn(req) && !/\/videos\//i.test(p)) return json(res, 401, { error: 'Not signed in' });
   if (p === '/api/me') return json(res, 200, me());

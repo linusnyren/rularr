@@ -18,6 +18,19 @@ in the web app, where a keyboard makes sense.
 
 Language follows the Apple TV (English or Swedish).
 
+## Which Apple TV?
+
+Any Apple TV on **tvOS 17 or newer**: every Apple TV 4K (including the 1st generation from 2017) and the Apple TV HD.
+
+| | Apple TV 4K (all generations) | Apple TV HD |
+|---|---|---|
+| Video | HEVC and H.264 up to 4K60 | H.264 up to 1080p (Rularr converts HEVC) |
+| HDR | Dolby Vision 5/8, HDR10, HLG (HDR10+ as HDR10 on the 1st/2nd generation) | SDR (converted by Rularr) |
+| Audio | Dolby Atmos, Apple Lossless, AAC | the same |
+
+The app checks what the box decodes in hardware and asks Rularr only for that. Turn on *Settings → Video and
+Audio → Match Content* on the Apple TV, and the TV switches to each film's frame rate and HDR mode.
+
 ## Signing in – no typing
 
 1. Open the app. It finds Rularr on your home network by itself (Bonjour). Not found? Type the address once,
@@ -52,8 +65,15 @@ With a **free Apple ID** the app works for 7 days, then you run it from Xcode ag
 - Streams go through Rularr exactly like in the web app, so friends' libraries, subtitles and quality work the same.
 - The app talks plain http on your home network (allowed for local addresses) and https outside it.
 
+## App Store
+
+See [app-store.md](app-store.md) for submitting the app, and [privacy.md](privacy.md) for its privacy policy.
+
 ## Developing
 
 The project is generated from `apple-tv/project.yml` with XcodeGen; sources are in `apple-tv/RularrTV/Sources`
 (SwiftUI, tvOS 17). Every change is built and launched in the tvOS simulator by GitHub Actions
-(`.github/workflows/tvos.yml`), which uploads screenshots as an artifact.
+(`.github/workflows/tvos.yml`) on the newest tvOS and on tvOS 17. A UI test drives the app with the remote against
+a mock server (`apple-tv/ci/mock-server.js`: a fictional library, a friend's library and a short video with
+subtitles) and uploads a screenshot of every screen as an artifact. Run the mock server locally with
+`node apple-tv/ci/mock-server.js` and point the simulator at `http://127.0.0.1:8585`.

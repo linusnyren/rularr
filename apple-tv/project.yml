@@ -25,12 +25,15 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIRequiresFullScreen: true
+        # only standard HTTPS/TLS – no export compliance paperwork (App Store Connect skips the question)
+        ITSAppUsesNonExemptEncryption: false
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, sv]
         # find Rularr on the home network (Bonjour, announced by mdns.js)
         NSLocalNetworkUsageDescription: Rularr looks for your Rularr server on your home network.
         NSBonjourServices: [_rularr._tcp]
-        # home servers are usually plain http on the local network (or a domain with any certificate setup)
+        # Self-hosted servers: plain http on the home network, or the user's own domain. App Store justification
+        # (docs/app-store.md): the app only connects to a media server address the user enters or picks on the network.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true

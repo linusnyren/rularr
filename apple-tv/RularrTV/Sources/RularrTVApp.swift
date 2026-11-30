@@ -4,6 +4,11 @@ import SwiftUI
 struct RularrTVApp: App {
     @StateObject private var model = AppModel()
 
+    init() {
+        // posters and backdrops: a roomy cache so rows don't reload while scrolling (tvOS may purge the disk part)
+        URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 256 << 20)
+    }
+
     var body: some Scene {
         WindowGroup {
             Root()
@@ -20,6 +25,8 @@ struct Root: View {
         Group {
             if model.checking {
                 ProgressView()
+            } else if let err = model.unreachable, model.me == nil {
+                Unreachable(message: err)
             } else if model.me == nil {
                 SetupView()
             } else {
@@ -27,6 +34,27 @@ struct Root: View {
             }
         }
         .tint(Theme.accent)
+    }
+}
+
+/// The saved server didn't answer – keep the sign-in and offer to try again
+struct Unreachable: View {
+    @EnvironmentObject var model: AppModel
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 30) {
+            Brand()
+            Text(L("Can't reach Rularr")).font(.title2.bold())
+            Text(model.serverURL?.absoluteString ?? "").foregroundStyle(.secondary)
+            Text(message).foregroundStyle(.secondary).frame(maxWidth: 1100, alignment: .leading)
+            HStack(spacing: 30) {
+                Button(L("Try again")) { Task { await model.retry() } }
+                Button(L("Other server")) { Task { await model.forgetServer() } }
+            }
+        }
+        .padding(90)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
 

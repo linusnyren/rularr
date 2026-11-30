@@ -1,4 +1,5 @@
 import AVKit
+import VideoToolbox
 import SwiftUI
 
 /// Plays an item through Rularr with Apple's own player – Dolby Vision, HDR10+, Atmos and subtitles natively.
@@ -43,7 +44,7 @@ final class Playback: ObservableObject {
         audioIndex = preferredAudio(it)
         subIndex = await preferredSubtitle(it)
         var body: [String: Any] = [
-            "UserId": me.userId, "MaxStreamingBitrate": 120_000_000, "MediaSourceId": it.MediaSources?.first?.Id ?? it.Id,
+            "UserId": me.userId, "MaxStreamingBitrate": Hardware.current.maxBitrate, "MediaSourceId": it.MediaSources?.first?.Id ?? it.Id,
             "EnableDirectPlay": true, "EnableDirectStream": true, "EnableTranscoding": true,
             "AllowVideoStreamCopy": true, "AllowAudioStreamCopy": true, "AutoOpenLiveStream": true,
             "DeviceProfile": deviceProfile(),
@@ -64,7 +65,7 @@ final class Playback: ObservableObject {
         }
         // the session cookie goes along with every request of the stream (playlists, segments, subtitles)
         let cookies = HTTPCookieStorage.shared.cookies(for: api.baseURL) ?? []
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPCookiesKey": cookies])
+        let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies])
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.externalMetadata = metadata(it)
         player.replaceCurrentItem(with: playerItem)
@@ -175,23 +176,34 @@ final class Playback: ObservableObject {
     }
 
     private func deviceProfile() -> [String: Any] {
-        let ranges = "SDR|HDR10|HDR10Plus|HLG|DOVI|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus"
+        let hw = Hardware.current
+        // Apple TV 4K (every generation, incl. the 1st from 2017): HEVC, HDR10, Dolby Vision 5/8, 4K60.
+        // HDR10+ plays as its HDR10 base on boxes without HDR10+. Apple TV HD: H.264 up to 1080p, SDR only.
+        let ranges = hw.hevc ? "SDR|HDR10|HDR10Plus|HLG|DOVI|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus" : "SDR"
+        let video = hw.hevc ? "hevc,h264" : "h264"
+        var codecProfiles: [[String: Any]] = [
+            ["Type": "Video", "Codec": "h264", "Conditions": [
+                ["Condition": "LessThanEqual", "Property": "VideoLevel", "Value": hw.hevc ? "52" : "42", "IsRequired": false],
+                ["Condition": "EqualsAny", "Property": "VideoRangeType", "Value": "SDR", "IsRequired": false],
+                ["Condition": "LessThanEqual", "Property": "Width", "Value": String(hw.maxWidth), "IsRequired": false],
+            ]],
+        ]
+        if hw.hevc {
+            codecProfiles.insert(["Type": "Video", "Codec": "hevc", "Conditions": [
+                ["Condition": "EqualsAny", "Property": "VideoRangeType", "Value": ranges, "IsRequired": false],
+                ["Condition": "LessThanEqual", "Property": "Width", "Value": String(hw.maxWidth), "IsRequired": false],
+            ]], at: 0)
+        }
         return [
-            "MaxStreamingBitrate": 120_000_000, "MaxStaticBitrate": 120_000_000,
-            "DirectPlayProfiles": [["Container": "mp4,m4v,mov", "Type": "Video", "VideoCodec": "h264,hevc", "AudioCodec": "aac,mp3,ac3,eac3,alac,flac"]],
+            "MaxStreamingBitrate": hw.maxBitrate, "MaxStaticBitrate": hw.maxBitrate,
+            "DirectPlayProfiles": [["Container": "mp4,m4v,mov", "Type": "Video", "VideoCodec": video, "AudioCodec": "aac,mp3,ac3,eac3,alac,flac"]],
             "TranscodingProfiles": [[
                 "Container": "mp4", "Type": "Video", "Protocol": "hls", "Context": "Streaming",
-                "VideoCodec": "hevc,h264", "AudioCodec": "alac,eac3,ac3,aac,mp3,flac",
+                "VideoCodec": video, "AudioCodec": "alac,eac3,ac3,aac,mp3,flac",
                 "MaxAudioChannels": "8", "MinSegments": "2", "BreakOnNonKeyFrames": true,
             ]],
             "ContainerProfiles": [],
-            "CodecProfiles": [
-                ["Type": "Video", "Codec": "hevc", "Conditions": [["Condition": "EqualsAny", "Property": "VideoRangeType", "Value": ranges, "IsRequired": false]]],
-                ["Type": "Video", "Codec": "h264", "Conditions": [
-                    ["Condition": "LessThanEqual", "Property": "VideoLevel", "Value": "52", "IsRequired": false],
-                    ["Condition": "EqualsAny", "Property": "VideoRangeType", "Value": "SDR", "IsRequired": false],
-                ]],
-            ],
+            "CodecProfiles": codecProfiles,
             // text subtitles as HLS renditions (the Apple TV shows them and lists them in its menu)
             "SubtitleProfiles": [["Format": "vtt", "Method": "Hls"]] + ["pgssub", "dvdsub", "dvbsub", "vobsub"].map { ["Format": $0, "Method": "External"] },
         ]
@@ -233,7 +245,22 @@ struct PlayerController: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
         vc.player = player
+        // "Match content": the TV switches to the film's frame rate and dynamic range (if the user turned it on)
+        vc.appliesPreferredDisplayCriteriaAutomatically = true
         return vc
     }
     func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {}
+}
+
+/// What this Apple TV can decode in hardware – decides what Rularr may send untouched
+struct Hardware {
+    let hevc: Bool
+    let maxWidth: Int
+    let maxBitrate: Int
+
+    static let current: Hardware = {
+        let hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+        // Apple TV HD (A8) has no HEVC decoder and tops out at 1080p; every Apple TV 4K does HEVC and 4K60
+        return Hardware(hevc: hevc, maxWidth: hevc ? 4096 : 1920, maxBitrate: hevc ? 120_000_000 : 40_000_000)
+    }()
 }

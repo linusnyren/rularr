@@ -8,10 +8,22 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 40
+    # newest tvOS on an Apple TV 4K, and the oldest supported tvOS (17) on a 1080p Apple TV – the same tvOS an
+    # Apple TV 4K (1st generation, 2017) or Apple TV HD can run
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "tvOS latest · Apple TV 4K", os: macos-15, xcode: "", device: "4K", tag: latest }
+          - { name: "tvOS 17 · Apple TV 1080p", os: macos-14, xcode: /Applications/Xcode_15.4.app, device: "Apple TV", tag: tvos17 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode
+        if: matrix.xcode != ''
+        run: sudo xcode-select -s "${{ matrix.xcode }}" && xcodebuild -version
       - name: Generate Xcode project
         run: brew install xcodegen && cd apple-tv && xcodegen
       - name: Build for the Apple TV simulator
@@ -26,7 +38,12 @@ jobs:
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8585/api/health && break; sleep 1; done
       - name: UI test – sign in with a code, home, details, playback, library, search, discover, settings
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'tvOS' in k for x in v if '4K' in x['name']))")
+          UDID=$(xcrun simctl list devices available -j | WANT="${{ matrix.device }}" python3 -c "
+          import json, os, sys
+          want = os.environ['WANT']; d = json.load(sys.stdin)['devices']
+          rts = sorted((k for k in d if 'tvOS' in k), key=lambda k: [int(x) for x in k.split('tvOS-')[1].split('-')], reverse=True)
+          ok = lambda n: ('4K' in n) if want == '4K' else (n == want)
+          print(next(x['udid'] for k in rts for x in d[k] if ok(x['name'])))")
           echo "Simulator: $UDID"
           cd apple-tv
           set -o pipefail
@@ -57,5 +74,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: apple-tv-screenshots
+          name: apple-tv-screenshots-${{ matrix.tag }}
           path: shots/

@@ -12,11 +12,19 @@ final class AppModel: ObservableObject {
     @Published var me: Me?
     @Published var peers: [Peer] = []
     @Published var checking = true
+    /// The server couldn't be reached at start (not the same as being signed out)
+    @Published var unreachable: String?
 
     private let serverKey = "rularr.server"
 
     init() {
         if let s = UserDefaults.standard.string(forKey: serverKey), let u = URL(string: s) {
+            // UI tests start signed out (launch argument -rularr.signedOut YES)
+            if UserDefaults.standard.bool(forKey: "rularr.signedOut") {
+                SessionStore.clear(for: u)
+                HTTPCookieStorage.shared.cookies?.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
+            }
+            SessionStore.restore(for: u)
             api = API(baseURL: u)
             Task { await restore() }
         } else {
@@ -36,11 +44,26 @@ final class AppModel: ObservableObject {
     func restore() async {
         defer { checking = false }
         guard let api else { return }
-        if let m: Me = try? await api.get("/api/me") { signedIn(m) }
+        unreachable = nil
+        do {
+            let m: Me = try await api.get("/api/me")
+            signedIn(m)
+        } catch let e as APIError where e.status == 401 || e.status == 403 {
+            SessionStore.clear(for: api.baseURL)                 // signed out on the server – show the sign-in code
+        } catch {
+            unreachable = error.localizedDescription              // offline, server restarting … – offer to retry
+        }
+    }
+
+    func retry() async {
+        checking = true
+        await restore()
     }
 
     func signedIn(_ m: Me) {
         me = m
+        unreachable = nil
+        if let api { SessionStore.save(for: api.baseURL) }
         Task { await loadPeers() }
     }
 
@@ -57,6 +80,7 @@ final class AppModel: ObservableObject {
 
     func signOut() async {
         await api?.fire("/api/logout")
+        if let api { SessionStore.clear(for: api.baseURL) }
         HTTPCookieStorage.shared.cookies?.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
         me = nil
     }
@@ -64,6 +88,7 @@ final class AppModel: ObservableObject {
     func forgetServer() async {
         await signOut()
         UserDefaults.standard.removeObject(forKey: serverKey)
+        unreachable = nil
         api = nil
     }
 

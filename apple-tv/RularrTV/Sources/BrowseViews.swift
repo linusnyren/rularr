@@ -9,6 +9,8 @@ struct LibraryView: View {
     @State private var items: [Item] = []
     @State private var sort = "DateCreated"
     @State private var loading = false
+    @State private var total = 0
+    private let page = 120
 
     private let sorts: [(String, String)] = [("DateCreated", "Recently added"), ("SortName", "A–Z"), ("CommunityRating", "Highest rated"), ("PremiereDate", "Newest first")]
 
@@ -30,7 +32,10 @@ struct LibraryView: View {
                     }
                     if loading && items.isEmpty { ProgressView().frame(maxWidth: .infinity) }
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 50), count: 6), spacing: 60) {
-                        ForEach(items) { PosterCard(item: $0) }
+                        ForEach(items) { it in
+                            // big libraries load a page at a time – the next one when the last row comes into view
+                            PosterCard(item: it).onAppear { if it.id == items.last?.id, items.count < total { Task { await load(more: true) } } }
+                        }
                     }
                     .padding(.horizontal, 90)
                 }
@@ -60,14 +65,20 @@ struct LibraryView: View {
         await load()
     }
 
-    private func load() async {
-        guard let api = model.api, let me = model.me, let lib = current else { return }
+    private func load(more: Bool = false) async {
+        guard let api = model.api, let me = model.me, let lib = current, !(more && loading) else { return }
         loading = true
         defer { loading = false }
+        if !more { items = []; total = 0 }
         let order = sort == "SortName" ? "Ascending" : "Descending"
-        items = (try? await api.items(["userId": me.userId, "ParentId": lib.parentId, "Recursive": "true", "IncludeItemTypes": lib.type,
-                                       "SortBy": sort == "SortName" ? "SortName" : "\(sort),SortName", "SortOrder": order, "Limit": "300",
-                                       "Fields": "PrimaryImageAspectRatio,ProductionYear"], peer: lib.peer)) ?? []
+        let q = ["userId": me.userId, "ParentId": lib.parentId, "Recursive": "true", "IncludeItemTypes": lib.type,
+                 "SortBy": sort == "SortName" ? "SortName" : "\(sort),SortName", "SortOrder": order,
+                 "StartIndex": String(items.count), "Limit": String(page), "Fields": "PrimaryImageAspectRatio,ProductionYear"]
+        guard let r: ItemList = try? await api.get("\(API.jf(lib.peer))/Items?" + api.qs(q)) else { return }
+        let fresh = r.Items.map { var i = $0; i.peer = lib.peer; return i }
+        let seen = Set(items.map(\.id))
+        items += fresh.filter { !seen.contains($0.id) }
+        total = r.TotalRecordCount ?? items.count
     }
 }
 
@@ -87,6 +98,11 @@ struct SearchView: View {
                     if !mine.isEmpty { Row(title: L("In the library")) { ForEach(mine) { PosterCard(item: $0) } } }
                     ForEach(friends, id: \.0.id) { p, items in Row(title: L("At %@", p.name)) { ForEach(items) { PosterCard(item: $0) } } }
                     if !requestable.isEmpty { Row(title: L("Available to request")) { ForEach(requestable) { SeerrCard(item: $0) } } }
+                    if query.count < 2 {
+                        Label(L(model.seerr ? "Search your library, your friends' libraries and everything you can request."
+                                            : "Search your library and your friends' libraries."), systemImage: "magnifyingglass")
+                            .foregroundStyle(.secondary).padding(90)
+                    }
                     if query.count > 1 && mine.isEmpty && requestable.isEmpty && friends.isEmpty {
                         Text(L("No results.")).foregroundStyle(.secondary).padding(90)
                     }
@@ -203,7 +219,7 @@ struct SeerrDetailView: View {
         do {
             _ = try await api.data("/api/seerr/request", method: "POST", body: ["mediaType": type, "mediaId": tmdbId])
             status = 2
-            message = L("Requested – it will show up in the library when it's downloaded")
+            message = L("Requested – it will show up in the library when it's ready")
         } catch { message = error.localizedDescription }
     }
 }
@@ -263,6 +279,10 @@ struct PersonView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    private var appVersion: String {
+        let i = Bundle.main.infoDictionary
+        return "\(i?["CFBundleShortVersionString"] as? String ?? "") (\(i?["CFBundleVersion"] as? String ?? ""))"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 40) {
@@ -273,6 +293,7 @@ struct SettingsView: View {
                 if !model.peers.isEmpty { Text(L("Friends' libraries: %@", model.peers.map(\.name).joined(separator: ", "))).foregroundStyle(.secondary) }
             }
             Text(L("Settings for the server and the whole stack are in Rularr on your phone or computer.")).foregroundStyle(.secondary)
+            Text(L("Rularr for Apple TV %@", appVersion)).font(.caption).foregroundStyle(.tertiary)
             HStack(spacing: 30) {
                 Button(L("Sign out")) { Task { await model.signOut() } }
                 Button(L("Other server")) { Task { await model.forgetServer() } }

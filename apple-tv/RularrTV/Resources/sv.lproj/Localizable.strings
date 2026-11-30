@@ -41,7 +41,6 @@
 "Recently added" = "Senast tillagda";
 "Request" = "Beställ";
 "Requested" = "Beställd";
-"Requested – it will show up in the library when it's downloaded" = "Beställd – den dyker upp i biblioteket när den är nedladdad";
 "Resume" = "Fortsätt";
 "Series" = "Serie";
 "Settings for the server and the whole stack are in Rularr on your phone or computer." = "Inställningar för servern och hela stacken finns i Rularr på telefonen eller datorn.";
@@ -57,3 +56,9 @@
 "Use password instead" = "Använd lösenord i stället";
 "Username" = "Användarnamn";
 "Watched" = "Sedd";
+"Can't reach Rularr" = "Når inte Rularr";
+"Try again" = "Försök igen";
+"Search your library, your friends' libraries and everything you can request." = "Sök i ditt bibliotek, dina vänners bibliotek och allt du kan beställa.";
+"Search your library and your friends' libraries." = "Sök i ditt bibliotek och dina vänners bibliotek.";
+"Requested – it will show up in the library when it's ready" = "Beställd – den dyker upp i biblioteket när den är klar";
+"Rularr for Apple TV %@" = "Rularr för Apple TV %@";

@@ -10,10 +10,11 @@ final class ScreensTests: XCTestCase {
         continueAfterFailure = true
     }
 
-    private func launch(language: String) {
-        let server = ProcessInfo.processInfo.environment["MOCK_URL"] ?? "http://127.0.0.1:8585"
+    private func launch(language: String, server: String? = nil) {
+        let server = server ?? ProcessInfo.processInfo.environment["MOCK_URL"] ?? "http://127.0.0.1:8585"
         // the server is preset (UserDefaults argument domain), so the app goes straight to the sign-in code
-        app.launchArguments = ["-rularr.server", server, "-AppleLanguages", "(\(language))", "-AppleLocale", language == "sv" ? "sv_SE" : "en_US"]
+        app.launchArguments = ["-rularr.server", server, "-rularr.signedOut", "YES",
+                               "-AppleLanguages", "(\(language))", "-AppleLocale", language == "sv" ? "sv_SE" : "en_US"]
         app.launch()
     }
 
@@ -116,5 +117,13 @@ final class ScreensTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Fortsätt titta"].waitForExistence(timeout: 40), "Swedish home not shown")
         sleep(4)
         shot("14-home-swedish")
+    }
+
+    /// A saved server that doesn't answer: say so and offer to retry – don't throw the user back to sign-in
+    func testUnreachable() {
+        launch(language: "en", server: "http://127.0.0.1:9")
+        XCTAssertTrue(app.staticTexts["Can't reach Rularr"].waitForExistence(timeout: 60), "unreachable screen not shown")
+        XCTAssertTrue(app.buttons["Try again"].exists)
+        shot("15-unreachable")
     }
 }

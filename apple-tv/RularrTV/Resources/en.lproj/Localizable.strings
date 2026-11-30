@@ -41,7 +41,6 @@
 "Recently added" = "Recently added";
 "Request" = "Request";
 "Requested" = "Requested";
-"Requested – it will show up in the library when it's downloaded" = "Requested – it will show up in the library when it's downloaded";
 "Resume" = "Resume";
 "Series" = "Series";
 "Settings for the server and the whole stack are in Rularr on your phone or computer." = "Settings for the server and the whole stack are in Rularr on your phone or computer.";
@@ -57,3 +56,9 @@
 "Use password instead" = "Use password instead";
 "Username" = "Username";
 "Watched" = "Watched";
+"Can't reach Rularr" = "Can't reach Rularr";
+"Try again" = "Try again";
+"Search your library, your friends' libraries and everything you can request." = "Search your library, your friends' libraries and everything you can request.";
+"Search your library and your friends' libraries." = "Search your library and your friends' libraries.";
+"Requested – it will show up in the library when it's ready" = "Requested – it will show up in the library when it's ready";
+"Rularr for Apple TV %@" = "Rularr for Apple TV %@";
