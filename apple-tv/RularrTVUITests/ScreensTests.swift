@@ -62,29 +62,28 @@ final class ScreensTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Continue watching"].waitForExistence(timeout: 40), "home not shown")
         sleep(4)
         shot("02-home")
-        focus(app.staticTexts["Salt and Static"].firstMatch)       // a title in the friend's row
+        focus(app.buttons["poster-p1"])                              // a title in the friend's row
         sleep(2)
         shot("03-home-rows")
 
-        // 3. details: a title with seasons, cast and ratings
-        select(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fjord Station'")).firstMatch, "Fjord Station")
-        XCTAssertTrue(app.staticTexts["Cast"].waitForExistence(timeout: 15), "details not shown")
-        sleep(3)
+        // 3. details: a series with seasons, episodes, cast and ratings
+        select(app.buttons["poster-s1"], "Fjord Station")
+        XCTAssertTrue(app.buttons["detail-play"].waitForExistence(timeout: 15), "details not shown")
+        sleep(4)
         shot("04-details")
-        focus(app.staticTexts["Alva Lindqvist"].firstMatch)
+        focus(app.buttons["person-person1"])
         sleep(2)
         shot("05-details-episodes-cast")
-        remote.press(.menu); sleep(2)
+        remote.press(.menu); sleep(3)
 
         // 4. playback (resume from the hero banner)
-        focus(app.staticTexts["Continue watching"].firstMatch)
-        select(app.buttons["Resume"].firstMatch, "Resume")
+        select(app.buttons["hero-play"], "Resume")
         sleep(8)
         shot("06-player")
         sleep(4)
         shot("07-player-later")
         remote.press(.menu); sleep(2)
-        if app.buttons["Resume"].exists == false { remote.press(.menu); sleep(2) }
+        if !app.buttons["hero-play"].exists { remote.press(.menu); sleep(2) }
 
         // 5. the other tabs
         for (i, name) in [(1, "08-library"), (2, "09-search"), (3, "10-discover"), (4, "11-settings")] {

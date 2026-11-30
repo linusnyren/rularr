@@ -35,6 +35,8 @@ struct PosterCard: View {
             .frame(width: width, height: width * 1.5)
         }
         .buttonStyle(.card)
+        .accessibilityLabel(item.displayTitle)
+        .accessibilityIdentifier("poster-\(item.Id)")
         .overlay(alignment: .bottom) {
             Text(item.displayTitle).font(.caption).lineLimit(1).frame(width: width).offset(y: 40)
         }
@@ -65,6 +67,7 @@ struct WideCard: View {
             .frame(width: 440, height: 248)
         }
         .buttonStyle(.card)
+        .accessibilityIdentifier("wide-\(item.Id)")
     }
 }
 
@@ -116,6 +119,8 @@ struct SeerrCard: View {
             .frame(width: width, height: width * 1.5)
         }
         .buttonStyle(.card)
+        .accessibilityLabel(item.displayTitle)
+        .accessibilityIdentifier("seerr-\(item.id)")
         .overlay(alignment: .bottom) { Text(item.displayTitle).font(.caption).lineLimit(1).frame(width: width).offset(y: 40) }
         .padding(.bottom, 44)
     }

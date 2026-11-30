@@ -38,13 +38,15 @@ jobs:
           mkdir -p shots raw
           xcrun xcresulttool export attachments --path ui.xcresult --output-path raw || true
           python3 - <<'PY'
-          import json, os, shutil
+          import json, os, re, shutil
           try: m = json.load(open('raw/manifest.json'))
           except Exception: m = []
           for test in m:
               for a in test.get('attachments', []):
-                  name = a.get('suggestedHumanReadableName') or a.get('exportedFileName')
-                  shutil.copy(os.path.join('raw', a['exportedFileName']), os.path.join('shots', name.split('_0_')[0] + '.png' if not name.endswith('.png') else name))
+                  # only the test's own screenshots ("01-sign-in-code" …), with clean file names
+                  name = (a.get('suggestedHumanReadableName') or '').split('_0_')[0]
+                  if re.match(r'^\d\d-[\w-]+$', name) and a['exportedFileName'].endswith('.png'):
+                      shutil.copy(os.path.join('raw', a['exportedFileName']), os.path.join('shots', name + '.png'))
           print(sorted(os.listdir('shots')))
           PY
           cp mock.log shots/ || true
@@ -52,6 +54,4 @@ jobs:
         if: always()
         with:
           name: apple-tv-screenshots
-          path: |
-            shots/
-            ui.xcresult
+          path: shots/

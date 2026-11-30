@@ -34,6 +34,7 @@ struct DetailView: View {
                                 .frame(width: 200)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("person-\(p.Id)")
                         }
                     }
                 }
@@ -69,6 +70,7 @@ struct DetailView: View {
                     Button { fromStart = false; playing = it } label: {
                         Label(it.resumeTicks > 0 && !it.isSeries ? L("Resume") : L("Play"), systemImage: "play.fill")
                     }
+                    .accessibilityIdentifier("detail-play")
                     if it.resumeTicks > 0 && !it.isSeries { Button(L("From the beginning")) { fromStart = true; playing = it } }
                     Button { Task { await toggleWatched() } } label: {
                         Label(it.UserData?.Played == true ? L("Watched") : L("Mark as watched"), systemImage: it.UserData?.Played == true ? "checkmark.circle.fill" : "checkmark.circle")
@@ -121,6 +123,7 @@ struct DetailView: View {
                             }
                         }
                         .buttonStyle(.card)
+                        .accessibilityIdentifier("episode-\(ep.Id)")
                     }
                 }
                 .padding(.horizontal, 90).padding(.vertical, 30)

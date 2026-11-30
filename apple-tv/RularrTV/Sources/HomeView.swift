@@ -91,7 +91,9 @@ struct Hero: View {
                 if let o = item.Overview { Text(o).lineLimit(3).frame(width: 900, alignment: .leading) }
                 HStack(spacing: 24) {
                     Button { play(item) } label: { Label(item.resumeTicks > 0 ? L("Resume") : L("Play"), systemImage: "play.fill") }
+                        .accessibilityIdentifier("hero-play")
                     NavigationLink(value: Route.item(item)) { Label(L("More info"), systemImage: "info.circle") }
+                        .accessibilityIdentifier("hero-info")
                 }
             }
             .padding(.horizontal, 90).padding(.bottom, 60)
