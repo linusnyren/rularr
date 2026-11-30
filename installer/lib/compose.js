@@ -32,12 +32,19 @@ function defaults() {
   };
 }
 
+// Windows-sökvägar (C:\Users\…) skrivs med snedstreck framåt – det förstår Docker Desktop
+const isWinPath = p => /^[A-Za-z]:[\\/]/.test(String(p || ''));
+const normPath = p => (isWinPath(p) ? String(p).replace(/\\/g, '/').replace(/\/+$/, '') : String(p || '').replace(/\/+$/, '') || '/');
+const isAbs = p => String(p || '').startsWith('/') || isWinPath(p);
+
 const q = s => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
 function validate(a) {
   const errors = [];
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(a.project)) errors.push('Projektnamnet får bara innehålla små bokstäver, siffror, - och _');
-  for (const k of ['installDir', 'mediaDir']) if (!a[k] || !a[k].startsWith('/')) errors.push(`${k} måste vara en absolut sökväg`);
+  if (!a.installDir || !a.installDir.startsWith('/')) errors.push('installDir måste vara en absolut sökväg');
+  if (!isAbs(a.mediaDir)) errors.push('Mediamappen måste vara en hel sökväg, t.ex. /srv/media eller D:\\Media');
+  if (a.hostDir && !isAbs(a.hostDir)) errors.push('hostDir måste vara en absolut sökväg');
   if (!a.username || !/^[\w.-]{2,}$/.test(a.username)) errors.push('Användarnamnet måste vara minst 2 tecken (bokstäver, siffror, . - _)');
   if (!a.password || a.password.length < 8) errors.push('Lösenordet måste vara minst 8 tecken');
   if (a.vpn.enabled && (!a.vpn.privateKey || !a.vpn.addresses)) errors.push('VPN: WireGuard-nyckel och adress krävs');
@@ -55,6 +62,11 @@ function qbitPassword(a) {
 
 function generate(a) {
   a.qbitPassword = qbitPassword(a);
+  a.mediaDir = normPath(a.mediaDir);
+  if (a.hostDir) a.hostDir = normPath(a.hostDir);
+  // installationsmappen: relativt (./) när installationsprogrammet ser den på samma sökväg som datorn (Linux/macOS),
+  // annars via RULARR_HOME (Windows: C:/Users/…/rularr) så att compose-filen fungerar både därifrån och från installern
+  const home = a.hostDir && a.hostDir !== a.installDir ? '${RULARR_HOME}' : '.';
   const on = id => !!a.services[id] || !!SERVICES[id].required;
   const P = id => SERVICES[id].port + Number(a.portOffset || 0);
   const vpn = a.vpn.enabled && on('qbittorrent');
@@ -70,19 +82,19 @@ function generate(a) {
   // Jellyfin (officiell image, körs som din användare)
   L.push('  jellyfin:', '    image: jellyfin/jellyfin:latest', '    restart: unless-stopped', '    user: "${PUID}:${PGID}"');
   if (a.hwaccel.dri) L.push('    devices:', '      - /dev/dri:/dev/dri', ...(a.hwaccel.renderGid != null ? ['    group_add:', `      - "${a.hwaccel.renderGid}"`] : []));
-  L.push('    environment:', '      TZ: ${TZ}', '    ports:', `      - "${P('jellyfin')}:8096"`, '    volumes:', '      - ./config/jellyfin:/config', '      - ./cache/jellyfin:/cache', '      - ${MEDIA_DIR}/media:/data/media');
+  L.push('    environment:', '      TZ: ${TZ}', '    ports:', `      - "${P('jellyfin')}:8096"`, '    volumes:', '      - '+home+'/config/jellyfin:/config', '      - '+home+'/cache/jellyfin:/cache', '      - ${MEDIA_DIR}/media:/data/media');
 
   if (on('seerr')) {
     L.push('  seerr:', '    image: ghcr.io/seerr-team/seerr:latest', '    init: true', '    restart: unless-stopped', '    environment:', '      TZ: ${TZ}', '      LOG_LEVEL: info',
-      '    ports:', `      - "${P('seerr')}:5055"`, '    volumes:', '      - ./config/seerr:/app/config');
+      '    ports:', `      - "${P('seerr')}:5055"`, '    volumes:', '      - '+home+'/config/seerr:/app/config');
   }
   for (const id of ['radarr', 'sonarr']) {
     if (!on(id)) continue;
     lsio(id, `lscr.io/linuxserver/${id}:latest`);
-    L.push('    ports:', `      - "${P(id)}:${SERVICES[id].port}"`, '    volumes:', `      - ./config/${id}:/config`, '      - ${MEDIA_DIR}:/data');
+    L.push('    ports:', `      - "${P(id)}:${SERVICES[id].port}"`, '    volumes:', `      - ${home}/config/${id}:/config`, '      - ${MEDIA_DIR}:/data');
   }
-  if (on('prowlarr')) { lsio('prowlarr', 'lscr.io/linuxserver/prowlarr:latest'); L.push('    ports:', `      - "${P('prowlarr')}:9696"`, '    volumes:', '      - ./config/prowlarr:/config'); }
-  if (on('bazarr')) { lsio('bazarr', 'lscr.io/linuxserver/bazarr:latest'); L.push('    ports:', `      - "${P('bazarr')}:6767"`, '    volumes:', '      - ./config/bazarr:/config', '      - ${MEDIA_DIR}:/data'); }
+  if (on('prowlarr')) { lsio('prowlarr', 'lscr.io/linuxserver/prowlarr:latest'); L.push('    ports:', `      - "${P('prowlarr')}:9696"`, '    volumes:', '      - '+home+'/config/prowlarr:/config'); }
+  if (on('bazarr')) { lsio('bazarr', 'lscr.io/linuxserver/bazarr:latest'); L.push('    ports:', `      - "${P('bazarr')}:6767"`, '    volumes:', '      - '+home+'/config/bazarr:/config', '      - ${MEDIA_DIR}:/data'); }
   if (vpn) {
     L.push('  gluetun:', '    image: qmcgaw/gluetun:latest', '    restart: unless-stopped', '    cap_add: [NET_ADMIN]', '    devices:', '      - /dev/net/tun:/dev/net/tun',
       '    environment:', '      TZ: ${TZ}', `      VPN_SERVICE_PROVIDER: ${q(a.vpn.provider)}`, '      VPN_TYPE: wireguard', '      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY}',
@@ -93,7 +105,7 @@ function generate(a) {
     lsio('qbittorrent', 'lscr.io/linuxserver/qbittorrent:latest', ['      WEBUI_PORT: 8080']);
     if (vpn) L.push('    network_mode: "service:gluetun"', '    depends_on: [gluetun]');
     else L.push('    ports:', `      - "${P('qbittorrent')}:8080"`, `      - "${tp}:${tp}"`, `      - "${tp}:${tp}/udp"`);
-    L.push('    volumes:', '      - ./config/qbittorrent:/config', '      - ${MEDIA_DIR}:/data');
+    L.push('    volumes:', '      - '+home+'/config/qbittorrent:/config', '      - ${MEDIA_DIR}:/data');
   }
   if (on('flaresolverr')) L.push('  flaresolverr:', '    image: ghcr.io/flaresolverr/flaresolverr:latest', '    restart: unless-stopped', '    environment:', '      TZ: ${TZ}', '      LOG_LEVEL: info');
 
@@ -102,13 +114,13 @@ function generate(a) {
   if (on('seerr')) L.push('      SEERR_URL: http://seerr:5055');
   if (on('qbittorrent')) L.push(`      QBIT_URL: http://${qbHost}:8080`, '      QBIT_USER: ${ADMIN_USER}', '      QBIT_PASS: ${QBIT_PASSWORD}');
   for (const id of ['radarr', 'sonarr', 'prowlarr', 'bazarr']) if (on(id)) L.push(`      ${id.toUpperCase()}_URL: http://${id}:${SERVICES[id].port}`);
-  L.push('    ports:', `      - "${P('rularr')}:8585"`, '    volumes:', '      - ./config/rularr:/data', '      - ./config:/arr-config:ro');
+  L.push('    ports:', `      - "${P('rularr')}:8585"`, '    volumes:', '      - '+home+'/config/rularr:/data', '      - '+home+'/config:/arr-config:ro');
   const deps = ['jellyfin', 'seerr', 'radarr', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent'].filter(on);
   L.push(`    depends_on: [${deps.join(', ')}]`);
 
   const env = [
     '# Rularr-stacken. Den här filen innehåller lösenord – dela den inte.',
-    `PUID=${a.puid}`, `PGID=${a.pgid}`, `TZ=${a.timezone}`, `MEDIA_DIR=${a.mediaDir}`,
+    `PUID=${a.puid}`, `PGID=${a.pgid}`, `TZ=${a.timezone}`, `MEDIA_DIR=${a.mediaDir}`, ...(home !== '.' ? [`RULARR_HOME=${a.hostDir}`] : []),
     `ADMIN_USER=${a.username}`, `ADMIN_PASSWORD=${a.password}`, `QBIT_PASSWORD=${a.qbitPassword}`,
     ...(vpn ? [`WIREGUARD_PRIVATE_KEY=${a.vpn.privateKey}`] : []),
   ].join('\n') + '\n';
@@ -116,4 +128,4 @@ function generate(a) {
   return { compose: L.join('\n') + '\n', env, qbHost, torrentPort: tp, ports: Object.fromEntries(Object.keys(SERVICES).filter(on).map(id => [id, P(id)])) };
 }
 
-module.exports = { SERVICES, defaults, validate, generate, qbitPassword };
+module.exports = { SERVICES, defaults, validate, generate, qbitPassword, isWinPath, normPath, isAbs };

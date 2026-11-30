@@ -51,8 +51,16 @@ A self-hosted media stack is great – until you have seven browser tabs open an
 
 One command installs Docker (if needed), then guides you through everything in your browser:
 
+**Linux / macOS** (Terminal)
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linusnyren/rularr/main/install.sh | bash
+```
+
+**Windows 10 / 11** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/linusnyren/rularr/main/install.ps1 | iex
 ```
 
 Open the address it prints, pick the services you want, choose where your media lives, set a password – done.
@@ -100,7 +108,7 @@ extracted in the background so they're available instantly. Details in [docs/pla
 
 ## Requirements
 
-- Docker with Compose v2 (Linux, macOS with Docker Desktop, or Windows with WSL2)
+- Docker with Compose v2 – Linux, or Docker Desktop on Windows 10/11 or macOS (the installer sets it up)
 - Jellyfin 10.10 or newer (tested with 12.4)
 - For the player: Safari on iPhone, iPad or Mac (other browsers can browse, request, manage and cast)
 

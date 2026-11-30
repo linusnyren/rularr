@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { spawn, execFileSync } = require('node:child_process');
-const { generate, SERVICES } = require('./compose');
+const { generate, SERVICES, isWinPath } = require('./compose');
 const wire = require('./wire');
 
 // qBittorrent lagrar lösenord som PBKDF2-SHA512 (100 000 varv, 16 byte salt)
@@ -37,11 +37,37 @@ function detectEnv() {
   return env;
 }
 
+// Installationsprogrammet kör i en Linux-container och startar stacken därifrån. Docker behöver då
+// datorns egna sökvägar. På Linux/macOS är de samma som här inne; med Docker Desktop på Windows ligger
+// C:\Users\… på en annan plats i Dockers virtuella maskin. Vi provar de kända platserna och använder den
+// där en testfil vi just skrivit faktiskt syns.
+const WIN_ROOTS = ['/run/desktop/mnt/host', '/host_mnt', '/mnt'];
+const winTo = root => p => `${root}/${p[0].toLowerCase()}${p.slice(2)}`;
+async function hostPathMapper(a, log) {
+  if (!a.hostDir || a.hostDir === a.installDir) return p => p;
+  const marker = `.rularr-probe-${crypto.randomBytes(6).toString('hex')}`;
+  fs.writeFileSync(path.join(a.installDir, marker), 'ok');
+  const candidates = isWinPath(a.hostDir) ? WIN_ROOTS.map(winTo) : [p => p];
+  try {
+    for (const map of candidates) {
+      try {
+        execFileSync('docker', ['run', '--rm', '-v', `${map(a.hostDir)}:/h:ro`, 'alpine:3.20', 'test', '-f', `/h/${marker}`], { stdio: 'pipe', timeout: 120000 });
+        const m = p => (isWinPath(p) ? map(p) : p);
+        log('cmd', `Datorns mappar nås via ${m(a.hostDir)}`);
+        return m;
+      } catch { /* prova nästa */ }
+    }
+  } finally { try { fs.unlinkSync(path.join(a.installDir, marker)); } catch {} }
+  throw new Error(`Docker kommer inte åt installationsmappen ${a.hostDir}. Kontrollera att mappen är delad med Docker (Docker Desktop → Settings → Resources → File sharing).`);
+}
+
 async function deploy(a, log) {
   const dir = a.installDir;
   const on = id => !!a.services[id] || !!SERVICES[id].required;
   const g = generate(a);
   log('step', 'Skapar mappar');
+  try { await run('docker', ['pull', '-q', 'alpine:3.20'], {}, () => {}); } catch {}
+  const host = await hostPathMapper(a, log);
   const mk = p => fs.mkdirSync(p, { recursive: true });
   for (const id of Object.keys(SERVICES)) if (on(id)) mk(path.join(dir, 'config', id));
   mk(path.join(dir, 'cache', 'jellyfin'));
@@ -51,10 +77,10 @@ async function deploy(a, log) {
   // mediamappen inte är monterad i installationsprogrammet
   const sub = ['media/movies', 'media/tv', 'torrents/movies', 'torrents/tv', 'torrents/incomplete'];
   try {
-    if (fs.existsSync(a.mediaDir) || !detectEnv().inContainer) { sub.forEach(s => mk(path.join(a.mediaDir, s))); }
+    if (!isWinPath(a.mediaDir) && (fs.existsSync(a.mediaDir) || !detectEnv().inContainer)) { sub.forEach(s => mk(path.join(a.mediaDir, s))); }
     else throw new Error('extern');
   } catch {
-    await run('docker', ['run', '--rm', '-v', `${a.mediaDir}:/m`, 'alpine:3.20', 'sh', '-c', `mkdir -p ${sub.map(s => '/m/' + s).join(' ')} && chown -R ${a.puid}:${a.pgid} /m/media /m/torrents`], {}, log);
+    await run('docker', ['run', '--rm', '-v', `${host(a.mediaDir)}:/m`, 'alpine:3.20', 'sh', '-c', `mkdir -p ${sub.map(s => '/m/' + s).join(' ')} && chown -R ${a.puid}:${a.pgid} /m/media /m/torrents`], {}, log);
   }
 
   // qBittorrent: samma inloggning som allt annat, rätt nedladdningsmappar
@@ -77,7 +103,10 @@ async function deploy(a, log) {
   try { execFileSync('chown', ['-R', `${a.puid}:${a.pgid}`, path.join(dir, 'config'), path.join(dir, 'cache'), path.join(dir, '.env'), path.join(dir, 'docker-compose.yml')]); } catch {}
 
   log('step', 'Hämtar och startar tjänsterna (första gången kan ta några minuter)');
-  await run('docker', ['compose', '--project-directory', dir, '-f', path.join(dir, 'docker-compose.yml'), '--env-file', path.join(dir, '.env'), 'up', '-d', '--remove-orphans'], { cwd: dir }, log);
+  // RULARR_HOME/MEDIA_DIR i miljön går före .env – här inne används Dockers egna sökvägar,
+  // i .env står datorns (så att `docker compose up` fungerar direkt på datorn också)
+  const hostEnv = a.hostDir && a.hostDir !== a.installDir ? { RULARR_HOME: host(a.hostDir), MEDIA_DIR: host(a.mediaDir) } : {};
+  await run('docker', ['compose', '--project-directory', dir, '-f', path.join(dir, 'docker-compose.yml'), '--env-file', path.join(dir, '.env'), 'up', '-d', '--remove-orphans'], { cwd: dir, env: hostEnv }, log);
 
   // nå tjänsterna: kör vi i en container ansluter vi till stackens nätverk, annars via värdens portar
   const env = detectEnv();

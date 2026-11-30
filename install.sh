@@ -44,7 +44,7 @@ if ! command -v docker >/dev/null 2>&1; then
         sudo usermod -aG docker "$USER" 2>/dev/null || true
       else fail "Installera Docker (https://docs.docker.com/engine/install/) och kör skriptet igen."; fi ;;
     Darwin) fail "Installera Docker Desktop för Mac: https://www.docker.com/products/docker-desktop/ – starta det och kör skriptet igen." ;;
-    *) fail "Installera Docker Desktop (Windows: kör sedan skriptet i WSL): https://www.docker.com/products/docker-desktop/" ;;
+    *) fail "På Windows: öppna PowerShell och kör  irm https://raw.githubusercontent.com/linusnyren/rularr/main/install.ps1 | iex" ;;
   esac
 fi
 DOCKER="docker"
@@ -77,6 +77,8 @@ TZ_NAME="${TZ_NAME:-Europe/Stockholm}"
 $DOCKER pull -q "$INSTALLER_IMAGE" >/dev/null 2>&1 || info "(kunde inte hämta $INSTALLER_IMAGE – använder lokal version om den finns)"
 ARGS=(--rm --name rularr-installer -v /var/run/docker.sock:/var/run/docker.sock -v "$DIR:$DIR"
       -e "RULARR_DIR=$DIR" -e "RULARR_HOST=$HOST_IP" -e "TZ=$TZ_NAME" -e "RULARR_IMAGE=$RULARR_IMAGE")
+[ -n "${RULARR_PORT_OFFSET:-}" ] && ARGS+=(-e "RULARR_PORT_OFFSET=$RULARR_PORT_OFFSET")
+[ -n "${RULARR_PROJECT:-}" ] && ARGS+=(-e "RULARR_PROJECT=$RULARR_PROJECT")
 # grafikkrets för hårdvaruacceleration i Jellyfin (Intel/AMD)
 if [ -e /dev/dri/renderD128 ]; then ARGS+=(-e RULARR_HAS_DRI=1 -e "RULARR_RENDER_GID=$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo '')"); fi
 

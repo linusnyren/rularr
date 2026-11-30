@@ -18,6 +18,9 @@ function baseAnswers() {
   const a = defaults();
   const env = detectEnv();
   if (process.env.RULARR_DIR) a.installDir = process.env.RULARR_DIR;
+  // datorns sökväg till installationsmappen (skiljer sig från RULARR_DIR på Windows)
+  a.hostDir = process.env.RULARR_HOST_DIR || a.installDir;
+  if (process.env.RULARR_MEDIA_DIR) a.mediaDir = process.env.RULARR_MEDIA_DIR;
   if (process.env.RULARR_IMAGE) a.rularrImage = process.env.RULARR_IMAGE;
   if (process.env.RULARR_PROJECT) a.project = process.env.RULARR_PROJECT;
   if (process.env.RULARR_PORT_OFFSET) a.portOffset = Number(process.env.RULARR_PORT_OFFSET);
@@ -58,8 +61,9 @@ async function cli() {
   const yes = async (qq, def) => /^(j|ja|y|yes)$/i.test(await ask(qq + ' (j/n)', def ? 'j' : 'n'));
   console.log('\n🜂  Rularr – installation av hela arr-stacken\n');
   if (!env.docker || !env.compose) { console.log('❌ Docker med Compose behövs. Se https://docs.docker.com/get-docker/'); process.exit(1); }
-  a.installDir = await ask('Installationsmapp (config och docker-compose.yml)', a.installDir);
-  a.mediaDir = await ask('Mediamapp (filmer, serier och nedladdningar)', a.mediaDir);
+  if (process.env.RULARR_DIR) console.log(`Installationsmapp: ${a.hostDir}`);   // monterad av install.sh/install.ps1
+  else { a.installDir = await ask('Installationsmapp (config och docker-compose.yml)', a.installDir); a.hostDir = a.installDir; }
+  a.mediaDir = await ask(`Mediamapp (filmer, serier och nedladdningar)${process.env.RULARR_HOST_OS === 'windows' ? ', t.ex. D:\\Media' : ''}`, a.mediaDir);
   a.timezone = await ask('Tidszon', a.timezone);
   console.log('\nVilka tjänster vill du ha? (Jellyfin och Rularr ingår alltid)');
   for (const [id, s] of Object.entries(SERVICES)) if (!s.required) a.services[id] = await yes(`  ${s.name} – ${s.desc}`, a.services[id]);
@@ -90,13 +94,13 @@ function web() {
   http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const json = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
-    if (url.pathname === '/api/defaults') { const { a, env } = baseAnswers(); return json(200, { answers: a, env, services: SERVICES, host: process.env.RULARR_HOST || hostIp() }); }
+    if (url.pathname === '/api/defaults') { const { a, env } = baseAnswers(); return json(200, { answers: a, env: { ...env, os: process.env.RULARR_HOST_OS || 'linux' }, services: SERVICES, host: process.env.RULARR_HOST || hostIp() }); }
     if (url.pathname === '/api/install' && req.method === 'POST') {
       if (running) return json(409, { error: 'Installationen pågår redan' });
       let body = ''; for await (const c of req) body += c;
       const { a } = baseAnswers(); const inp = JSON.parse(body || '{}');
       const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, hwaccel: a.hwaccel };
-      if (process.env.RULARR_DIR) ans.installDir = process.env.RULARR_DIR; // mappen är monterad – får inte ändras här
+      if (process.env.RULARR_DIR) { ans.installDir = process.env.RULARR_DIR; ans.hostDir = a.hostDir; } // mappen är monterad – får inte ändras här
       const errors = validate(ans);
       if (errors.length) return json(400, { errors });
       events.length = 0;

@@ -19,3 +19,7 @@ player in the browser: `waiting`, `stalled`, `STÅR STILL` (stuck), buffered ran
 | Radarr/Sonarr can't connect to qBittorrent | Non-ASCII characters (å/ä/ö) in the qBittorrent password – use ASCII only. |
 | A service shows *ENOTFOUND* | Wrong address for your network setup – *Settings → Connections → Find services automatically*. |
 | Can't reach Rularr from outside | Forward the port on your router; check `curl https://your.domain:PORT/api/health`. |
+| Windows: phone/TV can't reach Rularr | Allow *Docker Desktop Backend* in Windows Defender Firewall for private networks; set the Wi-Fi/Ethernet network profile to *Private*. |
+| Windows: "Docker kommer inte åt installationsmappen" | Docker Desktop → Settings → Resources → File sharing: make sure the drive is shared (WSL 2 backend shares all drives automatically). |
+| Windows: script says Docker runs Windows containers | Right-click the Docker whale → *Switch to Linux containers*. |
+| Windows: running a downloaded `install.ps1` is blocked | The execution policy only blocks script *files* – use the `irm … \| iex` one-liner, or run `powershell -ExecutionPolicy Bypass -File install.ps1`. |

@@ -12,9 +12,10 @@ async function init() {
   const e = D.env;
   $('#envInfo').innerHTML = [
     e.docker && e.compose ? '✓ Docker och Docker Compose hittades' : '✗ Docker Compose saknas – installationen kommer inte att fungera',
-    e.dri ? '✓ Grafikkrets hittad – Jellyfin använder hårdvaruacceleration' : 'ℹ︎ Ingen grafikkrets hittad – Jellyfin kodar om med processorn',
+    e.dri ? '✓ Grafikkrets hittad – Jellyfin använder hårdvaruacceleration' : e.os === 'windows' ? 'ℹ︎ Windows: Jellyfin kodar om med processorn (hårdvaruacceleration finns bara på Linux)' : 'ℹ︎ Ingen grafikkrets hittad – Jellyfin kodar om med processorn',
   ].map(x => `<div>${x}</div>`).join('');
-  $('#installDir').value = a.installDir; $('#mediaDir').value = a.mediaDir; $('#timezone').value = a.timezone;
+  $('#installDir').value = a.hostDir || a.installDir;
+  if (e.os === 'windows') { $('#mediaDir').placeholder = 'D:\\Media'; } $('#mediaDir').value = a.mediaDir; $('#timezone').value = a.timezone;
   $('#username').value = a.username;
   $('#vpnProvider').value = a.vpn.provider; $('#vpnCountry').value = a.vpn.countries;
   show(0);
@@ -32,7 +33,7 @@ function answers() {
 
 function check(s) {
   const a = answers();
-  if (s === 1 && !a.mediaDir.startsWith('/')) return 'Ange mediamappen som en hel sökväg, t.ex. /srv/media';
+  if (s === 1 && !(a.mediaDir.startsWith('/') || /^[A-Za-z]:[\\/]/.test(a.mediaDir))) return D.env.os === 'windows' ? 'Ange mediamappen som en hel sökväg, t.ex. D:\\Media' : 'Ange mediamappen som en hel sökväg, t.ex. /srv/media';
   if (s === 2) {
     if (a.username.length < 2) return 'Ange ett användarnamn';
     if (a.password.length < 8) return 'Lösenordet måste vara minst 8 tecken';
@@ -57,7 +58,7 @@ function review() {
   const svc = Object.entries(D.services).filter(([id, s]) => s.required || a.services[id]).map(([, s]) => s.name);
   $('#review').innerHTML = `
     <div><span>Tjänster</span><b>${svc.map(esc).join(', ')}</b></div>
-    <div><span>Installationsmapp</span><b>${esc(D.answers.installDir)}</b></div>
+    <div><span>Installationsmapp</span><b>${esc(D.answers.hostDir || D.answers.installDir)}</b></div>
     <div><span>Mediamapp</span><b>${esc(a.mediaDir)}</b></div>
     <div><span>Konto</span><b>${esc(a.username)}</b></div>
     <div><span>VPN</span><b>${a.vpn.enabled ? esc(a.vpn.provider) + ' (' + esc(a.vpn.countries) + ')' : 'Nej'}</b></div>

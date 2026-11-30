@@ -4,6 +4,10 @@
 
 - Sign-in page shows your library: rotating backdrops with logos, a poster marquee and library stats (home network only by default, `LOGIN_SHOWCASE`)
 - Background subtitle preparation waits for 30 minutes without streaming before starting a new title
+- **Windows support:** `install.ps1` (PowerShell 5.1+) installs/starts Docker Desktop and runs the installer; the
+  installer translates Windows paths (`C:\…`, `D:\Media`) to Docker Desktop's own paths and writes a compose file that
+  also works from PowerShell
+- Installer: `RULARR_PORT_OFFSET` / `RULARR_PROJECT` for running next to existing services
 
 ## 2.0.0 – Rularr
 

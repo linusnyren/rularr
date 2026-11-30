@@ -1,0 +1,4 @@
+# Allt i repot har LF-radslut – även på Windows (Docker-containrarna och install.sh kräver det)
+* text=auto eol=lf
+*.png binary
+*.svg text eol=lf

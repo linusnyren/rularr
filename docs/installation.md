@@ -4,15 +4,37 @@ There are three ways to install Rularr. Pick the one that matches how much of th
 
 ## 1. Everything from scratch – the installer (recommended for beginners)
 
+Linux / macOS:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linusnyren/rularr/main/install.sh | bash
 ```
 
+Windows 10/11 – open **PowerShell** (Start menu → type *PowerShell*) and run:
+
+```powershell
+irm https://raw.githubusercontent.com/linusnyren/rularr/main/install.ps1 | iex
+```
+
 What the script does:
 
-1. Checks for Docker and Docker Compose. On Linux it offers to install Docker for you; on macOS/Windows it points you to Docker Desktop.
-2. Asks where to install (default `/opt/rularr`, or `~/rularr` on macOS).
-3. Starts the installer, either as a **web wizard** on `http://<your-machine>:8590` or **in the terminal**.
+1. Checks for Docker and Docker Compose. On Linux it offers to install Docker for you; on Windows it installs
+   **Docker Desktop** with `winget` (then asks you to start it once and run the command again) and starts it if it's
+   installed but not running; on macOS it points you to Docker Desktop.
+2. Asks where to install (default `/opt/rularr`, `~/rularr` on macOS, `C:\Users\<you>\rularr` on Windows).
+3. Starts the installer, either as a **web wizard** on `http://<your-machine>:8590` (opens by itself on Windows) or
+   **in the terminal**.
+
+### Windows notes
+
+- Media folders can be anywhere, e.g. `D:\Media` or an external drive. Write the full path with the drive letter.
+- The generated `docker-compose.yml` works from PowerShell too: `cd $HOME\rularr; docker compose up -d`.
+- Hardware transcoding (Intel Quick Sync / AMD) isn't available to Jellyfin in Docker Desktop – it transcodes with the
+  CPU. Most playback in Rularr doesn't need transcoding at all.
+- Other devices (phone, TV) reach the services on your PC's IP. If they can't, allow *Docker Desktop Backend* in
+  Windows Defender Firewall for **private** networks, and make sure your network is set to *Private*.
+- Docker Desktop must be running for the stack to run – enable *Start Docker Desktop when you sign in* in its settings.
+- Casting to DLNA TVs needs host networking, which Docker Desktop doesn't offer; AirPlay works as usual.
 
 In the wizard you choose:
 
@@ -120,6 +142,8 @@ With host networking Rularr reaches your services on `127.0.0.1:<port>` – *Fin
 ```bash
 cd /opt/rularr && docker compose pull && docker compose up -d
 ```
+
+Windows (PowerShell): `cd $HOME\rularr; docker compose pull; docker compose up -d`
 
 ## Uninstalling
 
