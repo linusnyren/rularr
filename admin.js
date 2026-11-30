@@ -1,16 +1,16 @@
-// Rularr – administration (kräver Jellyfin-admin).
-// - /api/admin/config           läs/spara Rularrs anslutningar och allmänna inställningar
-// - /api/admin/test/:svc        testa en anslutning (även osparade värden)
-// - /api/admin/status           status/version för alla tjänster
-// - /api/admin/svc/:svc/<sökväg> skyddad mellanstation till tjänstens eget API (Jellyfin, Seerr,
-//                                Radarr, Sonarr, Prowlarr, Bazarr, qBittorrent) – används av
-//                                inställnings- och användarsidorna i webbgränssnittet.
+// Rularr – administration (requires a Jellyfin admin).
+// - /api/admin/config           read/save Rularr's connections and general settings
+// - /api/admin/test/:svc        test a connection (also unsaved values)
+// - /api/admin/status           status/version of every service
+// - /api/admin/svc/:svc/<path>  protected pass-through to the service's own API (Jellyfin, Seerr,
+//                                Radarr, Sonarr, Prowlarr, Bazarr, qBittorrent) – used by
+//                                the settings and user pages in the web interface.
 'use strict';
 
 module.exports = function createAdmin({ config, send, readBody }) {
   const err = (status, msg) => Object.assign(new Error(msg), { status });
 
-  // ---- hur man pratar med varje tjänst ----
+  // ---- how to talk to each service ----
   const API = {
     jellyfin: { base: '', auth: c => ({ Authorization: `MediaBrowser Client="Rularr", Device="Rularr", DeviceId="rularr-admin", Version="2", Token="${c.apiKey}"` }), status: '/System/Info' },
     seerr: { base: '/api/v1', auth: c => ({ 'X-Api-Key': c.apiKey }), status: '/status' },
@@ -33,7 +33,7 @@ module.exports = function createAdmin({ config, send, readBody }) {
     bazarr: hosts('bazarr').map(h => h + ':6767'),
   };
 
-  // qBittorrent använder cookie-inloggning
+  // qBittorrent uses cookie sign-in
   const qbSids = new Map(); // url+user -> SID
   async function qbCookie(c, force) {
     const k = c.url + '|' + c.username;
@@ -94,8 +94,8 @@ module.exports = function createAdmin({ config, send, readBody }) {
       return send(res, 200, out);
     }
 
-    // Hitta adresser automatiskt: prova tjänstnamn (samma Docker-nätverk), localhost (host-nätverk)
-    // och värddatorn. Sparar första som svarar för tjänster som inte redan fungerar.
+    // Find addresses automatically: try service names (same Docker network), localhost (host network)
+    // and the host machine. Saves the first that answers for services that don't already work.
     if (sub === '/autodetect' && req.method === 'POST') {
       const e = config.effective();
       const found = {}, patch = { services: {} };
@@ -104,7 +104,7 @@ module.exports = function createAdmin({ config, send, readBody }) {
         if ((await status(id, c)).ok) { found[id] = { url: c.url, ok: true, kept: true }; return; }
         for (const u of list) {
           const st = await status(id, { ...c, url: u });
-          // svarar med 401 = rätt tjänst men nyckel saknas – bra nog att spara adressen
+          // answers 401 = right service but the key is missing – good enough to save the address
           if (st.ok || /HTTP 401|HTTP 403/.test(st.error || '')) { found[id] = { url: u, ok: st.ok }; patch.services[id] = { url: u }; return; }
         }
         found[id] = { ok: false };

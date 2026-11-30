@@ -1,4 +1,4 @@
-# lokala installationer – innehåller lösenord, sessioner och certifikat
+# local installs – contain passwords, sessions and certificates
 data/
 .env
 docker-compose.yaml

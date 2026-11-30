@@ -1,5 +1,5 @@
 # Rularr – one place to rule them all.
-# Jellyfin-bibliotek och uppspelning, Seerr, qBittorrent och administration av hela arr-stacken.
+# Jellyfin library and playback, Seerr, qBittorrent and administration of the whole *arr stack.
 FROM node:22-alpine
 LABEL org.opencontainers.image.title="Rularr" \
       org.opencontainers.image.description="One place to rule them all – Jellyfin, Seerr, qBittorrent and the *arr stack in one web app" \

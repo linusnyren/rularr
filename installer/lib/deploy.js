@@ -1,4 +1,4 @@
-// Installerar stacken: mappar, förinställd qBittorrent, compose-filer, `docker compose up`, ihopkoppling.
+// Installs the stack: folders, pre-configured qBittorrent, compose files, `docker compose up`, wiring.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,7 +8,7 @@ const { spawn, execFileSync } = require('node:child_process');
 const { generate, SERVICES, isWinPath } = require('./compose');
 const wire = require('./wire');
 
-// qBittorrent lagrar lösenord som PBKDF2-SHA512 (100 000 varv, 16 byte salt)
+// qBittorrent stores passwords as PBKDF2-SHA512 (100,000 iterations, 16-byte salt)
 function qbitHash(password) {
   const salt = crypto.randomBytes(16);
   const key = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512');
@@ -30,17 +30,17 @@ function detectEnv() {
   try { execFileSync('docker', ['version', '--format', '{{.Server.Version}}'], { stdio: 'pipe' }); env.docker = true; } catch {}
   try { execFileSync('docker', ['compose', 'version'], { stdio: 'pipe' }); env.compose = true; } catch {}
   try { if (env.renderGid == null) env.renderGid = fs.statSync('/dev/dri/renderD128').gid; } catch {}
-  // installationsmappens ägare = användaren som ska äga filerna
+  // owner of the install folder = the user who should own the files
   const hostDir = process.env.RULARR_DIR;
   try { if (hostDir) { const st = fs.statSync(hostDir); env.uid = st.uid; env.gid = st.gid; } } catch {}
   if (env.uid == null && process.getuid) { env.uid = process.getuid(); env.gid = process.getgid(); }
   return env;
 }
 
-// Installationsprogrammet kör i en Linux-container och startar stacken därifrån. Docker behöver då
-// datorns egna sökvägar. På Linux/macOS är de samma som här inne; med Docker Desktop på Windows ligger
-// C:\Users\… på en annan plats i Dockers virtuella maskin. Vi provar de kända platserna och använder den
-// där en testfil vi just skrivit faktiskt syns.
+// The installer runs in a Linux container and starts the stack from there. Docker then needs
+// the computer's own paths. On Linux/macOS they're the same as in here; with Docker Desktop on Windows
+// C:\Users\… lives somewhere else in Docker's virtual machine. We try the known places and use the one
+// where a test file we just wrote actually shows up.
 const WIN_ROOTS = ['/run/desktop/mnt/host', '/host_mnt', '/mnt'];
 const winTo = root => p => `${root}/${p[0].toLowerCase()}${p.slice(2)}`;
 async function hostPathMapper(a, log) {
@@ -55,7 +55,7 @@ async function hostPathMapper(a, log) {
         const m = p => (isWinPath(p) ? map(p) : p);
         log('cmd', `Datorns mappar nås via ${m(a.hostDir)}`);
         return m;
-      } catch { /* prova nästa */ }
+      } catch { /* try the next */ }
     }
   } finally { try { fs.unlinkSync(path.join(a.installDir, marker)); } catch {} }
   throw new Error(`Docker kommer inte åt installationsmappen ${a.hostDir}. Kontrollera att mappen är delad med Docker (Docker Desktop → Settings → Resources → File sharing).`);
@@ -70,17 +70,17 @@ async function deploy(a, log) {
   const host = await hostPathMapper(a, log);
   const mk = p => fs.mkdirSync(p, { recursive: true });
   const vol = !!a.configVolumes;
-  if (vol) mk(path.join(dir, 'config', 'rularr'));   // övriga tjänsters inställningar ligger i Docker-volymer
+  if (vol) mk(path.join(dir, 'config', 'rularr'));   // the other services' settings live in Docker volumes
   else {
     for (const id of Object.keys(SERVICES)) if (on(id)) mk(path.join(dir, 'config', id));
     mk(path.join(dir, 'cache', 'jellyfin'));
     if (on('qbittorrent')) mk(path.join(dir, 'config', 'qbittorrent', 'qBittorrent'));
   }
 
-  // mediamappar enligt TRaSH Guides – skapas med en hjälpcontainer så att det fungerar även när
-  // mediamappen inte är monterad i installationsprogrammet
+  // media folders per the TRaSH Guides – created with a helper container so it also works when
+  // the media folder isn't mounted in the installer
   const sub = ['media/movies', 'media/tv', 'torrents/movies', 'torrents/tv', 'torrents/incomplete'];
-  // ägare sätts bara på de här mapparna – aldrig rekursivt, så ett befintligt bibliotek lämnas orört
+  // ownership is only set on these folders – never recursively, so an existing library is left alone
   const owned = ['media', 'torrents', ...sub];
   try {
     if (!isWinPath(a.mediaDir) && (fs.existsSync(a.mediaDir) || !detectEnv().inContainer)) {
@@ -91,7 +91,7 @@ async function deploy(a, log) {
     await run('docker', ['run', '--rm', '-v', `${host(a.mediaDir)}:/m`, 'alpine:3.20', 'sh', '-c', `mkdir -p ${sub.map(s => '/m/' + s).join(' ')} && chown ${a.puid}:${a.pgid} ${owned.map(s => '/m/' + s).join(' ')}`], {}, log);
   }
 
-  // qBittorrent: samma inloggning som allt annat, rätt nedladdningsmappar
+  // qBittorrent: the same sign-in as everything else, the right download folders
   let qbConf = null;
   if (on('qbittorrent')) {
     const conf = path.join(dir, 'config', 'qbittorrent', 'qBittorrent', 'qBittorrent.conf');
@@ -110,34 +110,34 @@ async function deploy(a, log) {
   log('step', 'Skriver docker-compose.yml och .env');
   fs.writeFileSync(path.join(dir, 'docker-compose.yml'), g.compose);
   fs.writeFileSync(path.join(dir, '.env'), g.env, { mode: 0o600 });
-  // ge allt till rätt användare (installationsprogrammet kör som root i sin container)
+  // hand everything to the right user (the installer runs as root in its container)
   try { execFileSync('chown', ['-R', `${a.puid}:${a.pgid}`, path.join(dir, 'config'), path.join(dir, 'cache'), path.join(dir, '.env'), path.join(dir, 'docker-compose.yml')]); } catch {}
 
   log('step', 'Hämtar och startar tjänsterna (första gången kan ta några minuter)');
-  // RULARR_HOME/MEDIA_DIR i miljön går före .env – här inne används Dockers egna sökvägar,
-  // i .env står datorns (så att `docker compose up` fungerar direkt på datorn också)
+  // RULARR_HOME/MEDIA_DIR in the environment win over .env – in here Docker's own paths are used,
+  // .env has the computer's (so `docker compose up` also works directly on the computer)
   const hostEnv = a.hostDir && a.hostDir !== a.installDir ? { RULARR_HOME: host(a.hostDir), MEDIA_DIR: host(a.mediaDir) } : {};
   const compose = (...args) => run('docker', ['compose', '--project-directory', dir, '-f', path.join(dir, 'docker-compose.yml'), '--env-file', path.join(dir, '.env'), ...args], { cwd: dir, env: hostEnv }, log);
   if (vol && qbConf) {
-    // skapa containrar och volymer utan att starta, lägg qBittorrents inställningar i dess volym (bara första gången)
+    // create containers and volumes without starting, put qBittorrent's settings in its volume (first time only)
     await compose('create', '--remove-orphans');
     execFileSync('docker', ['run', '--rm', '-i', '-v', `${volName('qbittorrent')}:/c`, 'alpine:3.20', 'sh', '-c',
       `mkdir -p /c/qBittorrent && [ -f /c/qBittorrent/qBittorrent.conf ] || { cat > /c/qBittorrent/qBittorrent.conf && chown -R ${a.puid}:${a.pgid} /c; }`], { input: qbConf, stdio: ['pipe', 'pipe', 'pipe'] });
   }
   await compose('up', '-d', '--remove-orphans');
 
-  // nå tjänsterna: kör vi i en container ansluter vi till stackens nätverk, annars via värdens portar
+  // reach the services: in a container we join the stack's network, otherwise via the host's ports
   const env = detectEnv();
   let base = id => `http://127.0.0.1:${g.ports[id] ?? SERVICES[id].port + Number(a.portOffset || 0)}`;
   if (env.inContainer) {
     try {
       execFileSync('docker', ['network', 'connect', `${a.project}_default`, os.hostname()], { stdio: 'pipe' });
-    } catch { /* redan ansluten */ }
+    } catch { /* already connected */ }
     const internal = { qbittorrent: g.qbHost };
     base = id => `http://${internal[id] || id}:${SERVICES[id].port}`;
   }
   log('step', 'Kopplar ihop tjänsterna');
-  // läs en tjänsts inställningsfil (API-nycklar) – ur mappen eller ur Docker-volymen
+  // read a service's settings file (API keys) – from the folder or from the Docker volume
   const readConfig = (id, rel) => vol
     ? execFileSync('docker', ['run', '--rm', '-v', `${volName(id)}:/c:ro`, 'alpine:3.20', 'cat', `/c/${rel}`], { stdio: ['ignore', 'pipe', 'ignore'] }).toString()
     : fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8');

@@ -83,11 +83,11 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /opt/rularr:/opt
 
 | Service | Configuration |
 |---|---|
-| Jellyfin | Startup wizard (Swedish metadata), admin account, *Filmer* (`/data/media/movies`) and *Serier* (`/data/media/tv`), hardware acceleration (`/dev/dri`) when available |
+| Jellyfin | Startup wizard (metadata language and country from your locale, e.g. `en-GB` → English/GB), admin account, *Movies* (`/data/media/movies`) and *Shows* (`/data/media/tv`) libraries – *Filmer*/*Serier* in Swedish – and hardware acceleration (`/dev/dri`) when available |
 | qBittorrent | Your account, downloads to `/data/torrents` |
 | Radarr / Sonarr | Root folder, qBittorrent download client (category `radarr`/`sonarr`), and a Jellyfin connection that refreshes the library after every import |
 | Prowlarr | Full sync to Radarr and Sonarr, FlareSolverr proxy (tag `flaresolverr`) |
-| Bazarr | Radarr + Sonarr, language profile *Swedish* (sv + en), subtitle providers, ignores embedded image subtitles |
+| Bazarr | Radarr + Sonarr, a subtitle language profile matching your language (English; Swedish users get Swedish + English), subtitle providers, ignores embedded image subtitles |
 | Seerr | Signed in with your Jellyfin account, libraries enabled, Radarr and Sonarr (1080p profile) |
 | Rularr | All addresses; API keys are read from the mounted config folder |
 
@@ -104,8 +104,8 @@ copyright law and each site's rules where you live.
 
 ```
 /srv/media                ← MEDIA_DIR, mounted as /data
-├── media/movies          ← Jellyfin library "Filmer", Radarr root folder
-├── media/tv              ← Jellyfin library "Serier", Sonarr root folder
+├── media/movies          ← Jellyfin library "Movies", Radarr root folder
+├── media/tv              ← Jellyfin library "Shows", Sonarr root folder
 └── torrents/             ← qBittorrent downloads (movies/, tv/, incomplete/)
 ```
 

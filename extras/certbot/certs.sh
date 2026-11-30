@@ -1,6 +1,6 @@
 #!/bin/sh
-# Hämtar och förnyar Let's Encrypt-certifikat för Rularr (HTTP-01, utan e-post).
-# Kontrollen måste nå hit via port 80 (direkt eller via en annan webbserver) → 127.0.0.1:8089.
+# Gets and renews a Let's Encrypt certificate for Rularr (HTTP-01, no email).
+# The challenge must reach this machine on port 80 (directly or via another web server) → 127.0.0.1:8089.
 DOMAIN="${CERT_DOMAIN:?sätt CERT_DOMAIN till ditt domännamn}"
 while true; do
   if [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
@@ -9,7 +9,7 @@ while true; do
     certbot certonly --standalone --http-01-port 8089 --non-interactive --agree-tos \
       --register-unsafely-without-email -d "$DOMAIN" && echo "$(date) certifikat hämtat"
   fi
-  # kopia som Rularr (uid 1000) kan läsa; Rularr laddar om den automatiskt
+  # copy that Rularr (uid 1000) can read; Rularr reloads it automatically
   if [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
     mkdir -p /etc/letsencrypt/rularr
     cp -L "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" /etc/letsencrypt/rularr/fullchain.pem.tmp

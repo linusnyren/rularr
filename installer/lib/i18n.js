@@ -1,4 +1,4 @@
-// Översättning i terminalläget – samma ordbok som webbguiden (web/i18n-en.js).
+// Translation in terminal mode – the same dictionary as the web wizard (web/i18n-en.js).
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -31,9 +31,9 @@ module.exports = function createT(lang) {
   function t(s, depth = 0) {
     s = String(s);
     if (!/[A-Za-zÅÄÖåäö]/.test(s)) return s;
-    // flera rader (sammanfattningen) översätts rad för rad
+    // several lines (the summary) are translated line by line
     if (depth === 0 && s.includes('\n')) {
-      const whole = EXACT.get(s.trim());   // bara exakt – ett mönster som "{0}: {1}" får inte svälja flera rader
+      const whole = EXACT.get(s.trim());   // exact only – a pattern like "{0}: {1}" must not swallow several lines
       if (whole !== undefined) return s.replace(s.trim(), whole);
       return s.split('\n').map(l => t(l, 1)).join('\n');
     }

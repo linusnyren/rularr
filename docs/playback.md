@@ -19,7 +19,7 @@ Apple Lossless …) and Jellyfin only converts what it must. The stream is HLS w
 | A DD+ Atmos track next to TrueHD | Picked automatically, so Atmos survives |
 
 The info line at the top of the player shows what actually happens, e.g.
-`Ompackning · 4K HEVC Dolby Vision 8.1 (orörd) · DD+ 5.1 Atmos (orört)`.
+`Remux · 4K HEVC Dolby Vision 8.1 (untouched) · DD+ 5.1 Atmos (untouched)`.
 
 ## Quality
 

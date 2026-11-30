@@ -1,8 +1,8 @@
-// Förbereder inbäddade undertexter i förväg.
-// Första gången en inbäddad textundertext begärs läser Jellyfin igenom HELA videofilen för att plocka
-// ut den – flera minuter för stora MKV-filer. Safari hinner ge upp innan dess, och undertexterna syns
-// inte. En förfrågan per titel får Jellyfin att plocka ut och spara alla undertextspår, så att de sedan
-// finns direkt. Körs i bakgrunden, en titel i taget, och pausar när någon tittar.
+// Prepares embedded subtitles ahead of time.
+// The first time an embedded text subtitle is requested, Jellyfin reads the WHOLE video file to
+// extract it – several minutes for large MKV files. One request per title makes Jellyfin extract and
+// store every subtitle track, so they're available instantly afterwards. Runs in the background at night,
+// one title at a time, and immediately for a title someone opens.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,7 +15,7 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
   try { state = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch {}
   const save = () => { try { fs.writeFileSync(FILE, JSON.stringify(state)); } catch {} };
   const status = { total: 0, done: 0, pending: 0, current: null, paused: false, lastRun: null, running: false };
-  const queue = [];           // prioriterade (titlar som någon öppnar just nu)
+  const queue = [];           // prioritised (titles someone is opening right now)
   let pendingItems = [];
 
   const auth = () => ({ Authorization: `MediaBrowser Client="Rularr", Device="Rularr", DeviceId="rularr-subprep", Version="2", Token="${CFG.jellyfinKey}"` });
@@ -39,7 +39,7 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
   const [H0, H1] = String(process.env.SUBPREP_HOURS || '1-7').split('-').map(Number);
   const nightTime = () => { const h = new Date().getHours(); return H0 <= H1 ? h >= H0 && h < H1 : h >= H0 || h < H1; };
   async function someoneWatching() {
-    // ett påbörjat uttag går inte att avbryta (Jellyfin läser klart filen) – börja bara när det varit lugnt en stund
+    // an extraction that has started can't be cancelled (Jellyfin reads the whole file) – only start when it's been quiet for a while
     if (Date.now() - lastStream < 30 * 60e3) return true;
     try {
       const sessions = await jf('/Sessions?activeWithinSeconds=120');
@@ -54,7 +54,7 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
       const r = await fetch(`${CFG.jellyfin}/Videos/${t.id}/${t.msid}/Subtitles/${t.index}/0/Stream.vtt`, { headers: auth(), signal: AbortSignal.timeout(30 * 60e3) });
       await r.arrayBuffer();
       state[t.id] = { key: t.key, ok: r.ok, at: Date.now(), s: Math.round((Date.now() - t0) / 1000) };
-      if (r.ok && Date.now() - t0 > 5000) log(`undertexter förberedda: ${t.name} (${Math.round((Date.now() - t0) / 1000)} s)`);
+      if (r.ok && Date.now() - t0 > 5000) log(`subtitles prepared: ${t.name} (${Math.round((Date.now() - t0) / 1000)} s)`);
     } catch (e) {
       state[t.id] = { key: t.key, ok: false, at: Date.now(), error: e.message };
     }
@@ -68,7 +68,7 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
     const admin = users.find(u => u.Policy?.IsAdministrator) || users[0];
     const d = await jf(`/Items?userId=${admin.Id}&IncludeItemTypes=Movie,Episode&Recursive=true&Fields=MediaStreams,MediaSources,DateModified&SortBy=DateCreated&SortOrder=Descending&EnableTotalRecordCount=false`, 120000);
     const withSubs = d.Items.filter(i => (i.MediaStreams || []).some(s => s.Type === 'Subtitle' && !s.IsExternal && TEXT.has((s.Codec || '').toLowerCase())));
-    pendingItems = withSubs.map(needs).filter(Boolean);   // nyast först – mest sannolikt att någon tittar
+    pendingItems = withSubs.map(needs).filter(Boolean);   // newest first – most likely to be watched
     status.total = withSubs.length;
     status.done = withSubs.length - pendingItems.length;
     status.pending = pendingItems.length;
@@ -81,7 +81,7 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
     try {
       await scan();
       while (queue.length || pendingItems.length) {
-        // användarens titlar först; bakgrundsarbete bara när ingen tittar
+        // the user's titles first; background work only when nobody is watching
         if (!queue.length && (!nightTime() || await someoneWatching())) { status.paused = true; status.night = !nightTime(); await new Promise(r => setTimeout(r, 60e3)); continue; }
         status.paused = false;
         const t = queue.shift() || pendingItems.shift();
@@ -89,11 +89,11 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
         await prepare(t);
         status.done = status.total - pendingItems.length; status.pending = pendingItems.length;
       }
-    } catch (e) { log('undertextförberedelse: ' + e.message); }
+    } catch (e) { log('subtitle preparation: ' + e.message); }
     status.lastRun = Date.now(); status.running = false; busy = false;
   }
 
-  // när någon öppnar eller spelar en titel: förbered den direkt (om det behövs)
+  // when someone opens or plays a title: prepare it right away (if needed)
   async function prioritize(itemId) {
     if (!CFG.jellyfinKey || !itemId || state[itemId]?.ok) return;
     try {

@@ -1,6 +1,6 @@
-// Kopplar ihop tjänsterna efter första start, så att stacken fungerar direkt:
-// Jellyfin (grundinställning, admin, bibliotek) · Radarr/Sonarr (mappar, qBittorrent) ·
-// Prowlarr (synk till Radarr/Sonarr, FlareSolverr) · Bazarr (Radarr/Sonarr, svenska+engelska) ·
+// Wires the services together after the first start, so the stack works right away:
+// Jellyfin (initial setup, admin, libraries) · Radarr/Sonarr (folders, qBittorrent) ·
+// Prowlarr (sync to Radarr/Sonarr, FlareSolverr) · Bazarr (Radarr/Sonarr, subtitle languages) ·
 // Seerr (Jellyfin, bibliotek, Radarr, Sonarr).
 'use strict';
 const fs = require('node:fs');
@@ -40,20 +40,20 @@ async function waitForFile(read, re, timeout = 180000) {
   return null;
 }
 
-// Öppna sökkällor med filmer och serier som installationen lägger till (om de svarar).
+// Public indexers with movies and series that the installer adds (if they respond).
 const PUBLIC_INDEXERS = ['The Pirate Bay', 'YTS', 'EZTV', '1337x', 'LimeTorrents', 'TorrentDownload', 'Torrent Downloads', 'kickasstorrents.to', 'Uindex', 'TorrentProject2', 'Nyaa.si', 'Internet Archive'];
-const CLOUDFLARE = new Set(['1337x']);   // kräver FlareSolverr
+const CLOUDFLARE = new Set(['1337x']);   // needs FlareSolverr
 
 module.exports = async function wire(a, ctx, log) {
   const { dir, qbHost, on, base } = ctx;
-  const readConfig = ctx.readConfig || ((id, rel) => fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8')); // base(id) → http://<värd>:<port>
+  const readConfig = ctx.readConfig || ((id, rel) => fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8')); // base(id) → http://<host>:<port>
   const user = a.username, pass = a.password, qbPass = a.qbitPassword || a.password;
-  // språk och land för metadata, bibliotek och undertexter – följer användarens språk
+  // language and country for metadata, libraries and subtitles – follows the user's language
   const sv = a.lang !== 'en';
   const region = String(a.region || (sv ? 'SE' : 'US')).toUpperCase();
   const metaLang = sv ? 'sv' : 'en';
   const result = { done: [], manual: [] };
-  // varje steg får tre försök – tjänster som precis startat svarar ibland ofullständigt
+  // each step gets three attempts – services that just started sometimes answer incompletely
   const step = async (title, fn) => {
     log('step', title);
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -69,7 +69,7 @@ module.exports = async function wire(a, ctx, log) {
   let jfToken = null, jfKey = null;
   await step('Jellyfin: grundinställning, administratör och bibliotek', async () => {
     const J = base('jellyfin');
-    // under uppstart svarar Jellyfin med en HTML-sida – vänta på riktig JSON
+    // while starting up Jellyfin answers with an HTML page – wait for real JSON
     await waitFor(J + '/System/Info/Public', log, 'Jellyfin', { ok: async r => r.ok && !!(await r.json().catch(() => ({}))).Id });
     await sleep(3000);
     const pub = (await http(J + '/System/Info/Public')).json;
@@ -92,7 +92,7 @@ module.exports = async function wire(a, ctx, log) {
         method: 'POST', headers: H, body: { LibraryOptions: { PreferredMetadataLanguage: metaLang, MetadataCountryCode: region, EnableRealtimeMonitor: true, PathInfos: [{ Path: p }] } },
       });
     }
-    // API-nyckel åt Radarr/Sonarr så att de kan be Jellyfin uppdatera biblioteket efter en import
+    // API key for Radarr/Sonarr so they can ask Jellyfin to refresh the library after an import
     const findKey = async () => ((await http(J + '/Auth/Keys', { headers: H })).json?.Items || []).find(k => k.AppName === 'Radarr och Sonarr');
     if (!(await findKey())) await http(`${J}/Auth/Keys?app=${encodeURIComponent('Radarr och Sonarr')}`, { method: 'POST', headers: H });
     jfKey = (await findKey())?.AccessToken || null;
@@ -107,7 +107,7 @@ module.exports = async function wire(a, ctx, log) {
   }
   if (on('bazarr')) keys.bazarr = await waitForFile(() => readConfig('bazarr', 'config/config.yaml'), /^\s*apikey:\s*['"]?([^'"\s]+)/m);
 
-  // qBittorrents webbgränssnitt startar en stund efter containern (403 = uppe men kräver inloggning)
+  // qBittorrent's web UI starts a while after the container (403 = up but needs sign-in)
   if (on('qbittorrent')) await waitFor(`${base('qbittorrent')}/api/v2/app/version`, log, 'qBittorrent', { ok: r => r.status === 403 || r.ok });
 
   // ---------- Radarr / Sonarr ----------
@@ -128,8 +128,8 @@ module.exports = async function wire(a, ctx, log) {
           await http(B + '/downloadclient?forceSave=true', { method: 'POST', headers: H, body: { ...schema, name: 'qBittorrent', enable: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true } });
         }
       }
-      // Jellyfin uppdaterar biblioteket direkt när något importerats, byts ut eller tas bort
-      // (på Windows-diskar märker Jellyfin inte nya filer själv)
+      // Jellyfin refreshes the library as soon as something is imported, upgraded or removed
+      // (on Windows drives Jellyfin doesn't notice new files by itself)
       if (jfKey) {
         const notes = (await http(B + '/notification', { headers: H })).json;
         if (!notes.some(n => n.implementation === 'MediaBrowser')) {
@@ -175,10 +175,10 @@ module.exports = async function wire(a, ctx, log) {
     });
   }
 
-  // ---------- Prowlarr: sökkällor ----------
-  // Öppna sökkällor för filmer och serier – var och en testas, bara de som svarar läggs till.
-  // Privata (t.ex. TorrentLeech) med användarens uppgifter; misslyckas inloggningen sparas de ändå
-  // (avstängda) så att det räcker att rätta uppgifterna i Prowlarr.
+  // ---------- Prowlarr: indexers ----------
+  // Public indexers for movies and series – each is tested, only those that respond are added.
+  // Private ones (e.g. TorrentLeech) with the user's details; if the login fails they're saved anyway
+  // (disabled) so fixing the details in Prowlarr is enough.
   const idx = a.indexers || {};
   if (on('prowlarr') && keys.prowlarr && (idx.public || (idx.private || []).length)) {
     await step('Prowlarr: sökkällor', async () => {
@@ -199,7 +199,7 @@ module.exports = async function wire(a, ctx, log) {
       };
       const added = [], skipped = [];
       if (idx.public) {
-        // testas parallellt – en sökkälla som inte svarar ska inte få resten att vänta
+        // tested in parallel – an indexer that doesn't respond shouldn't make the rest wait
         await Promise.all(PUBLIC_INDEXERS.map(async name => {
           const def = schema.find(s => s.name === name);
           if (!def || existing.has(name)) return;
@@ -215,14 +215,14 @@ module.exports = async function wire(a, ctx, log) {
         try { await http(B + '/indexer', { method: 'POST', headers: H, body: build(def, p.fields, 5 + n), timeout: 90000 }); added.push(def.name); }
         catch (e) {
           const raw = (e.json && Array.isArray(e.json) && e.json[0] && e.json[0].errorMessage) || e.message.slice(0, 160);
-          const msg = raw.split(/Error:\s*/).filter(Boolean).pop().trim() || raw;   // "… Error: Error: Invalid Username/password" → det viktiga
+          const msg = raw.split(/Error:\s*/).filter(Boolean).pop().trim() || raw;   // "… Error: Error: Invalid Username/password" → the important part
           try { await http(B + '/indexer?forceSave=true', { method: 'POST', headers: H, body: { ...build(def, p.fields, 5 + n), enable: false }, timeout: 30000 }); } catch {}
           result.manual.push(`${def.name}: ${msg} – rätta uppgifterna i Prowlarr (sökkällan är sparad men avstängd)`);
         }
       }
       if (added.length) log('cmd', 'Sökkällor tillagda: ' + added.join(', '));
       if (skipped.length) log('cmd', 'Svarade inte just nu (hoppades över): ' + skipped.join(', '));
-      // synka direkt till Radarr/Sonarr i stället för att vänta på Prowlarrs schema
+      // sync to Radarr/Sonarr right away instead of waiting for Prowlarr's schedule
       try { await http(B + '/command', { method: 'POST', headers: H, body: { name: 'ApplicationIndexerSync' } }); } catch {}
     });
   }
@@ -237,7 +237,7 @@ module.exports = async function wire(a, ctx, log) {
       const add = (k, v) => form.append(k, String(v));
       if (on('radarr') && keys.radarr) { add('settings-general-use_radarr', 'true'); add('settings-radarr-ip', 'radarr'); add('settings-radarr-port', 7878); add('settings-radarr-apikey', keys.radarr); add('settings-radarr-base_url', '/'); }
       if (on('sonarr') && keys.sonarr) { add('settings-general-use_sonarr', 'true'); add('settings-sonarr-ip', 'sonarr'); add('settings-sonarr-port', 8989); add('settings-sonarr-apikey', keys.sonarr); add('settings-sonarr-base_url', '/'); }
-      // svenska användare: svenska och engelska undertexter; övriga: engelska
+      // Swedish users: Swedish and English subtitles; others: English
       const subLangs = sv ? ['sv', 'en'] : ['en'];
       subLangs.forEach(l => add('languages-enabled', l));
       add('languages-profiles', JSON.stringify([{ profileId: 1, name: sv ? 'Svenska' : 'English', cutoff: null, originalFormat: false, mustContain: [], mustNotContain: [], tag: null,
@@ -260,7 +260,7 @@ module.exports = async function wire(a, ctx, log) {
         login = await http(S + '/auth/jellyfin', { method: 'POST', body: { username: user, password: pass, hostname: 'jellyfin', port: 8096, useSsl: false, urlBase: '', email: `${user}@rularr.local`, serverType: 2 } });
       } catch (e) {
         if (!/already configured/i.test(e.message)) throw e;
-        login = await http(S + '/auth/jellyfin', { method: 'POST', body: { username: user, password: pass } }); // redan kopplad – logga bara in
+        login = await http(S + '/auth/jellyfin', { method: 'POST', body: { username: user, password: pass } }); // already connected – just sign in
       }
       const H = { Cookie: (login.headers.get('set-cookie') || '').split(';')[0] };
       const libs = (await http(S + '/settings/jellyfin/library/sync', { method: 'POST', headers: H })).json || [];

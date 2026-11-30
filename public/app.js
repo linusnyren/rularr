@@ -1,5 +1,5 @@
 'use strict';
-/* Rularr – Jellyfin + Seerr + qBittorrent på en sida */
+/* Rularr – Jellyfin + Seerr + qBittorrent on one page */
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -27,7 +27,7 @@ async function api(path, { method = 'GET', body, raw } = {}) {
     let msg = `Fel ${r.status}`;
     try {
       const d = await r.json();
-      // *arr-tjänsterna svarar med en lista av valideringsfel: [{ propertyName, errorMessage }]
+      // the *arr services answer with a list of validation errors: [{ propertyName, errorMessage }]
       if (Array.isArray(d)) msg = d.map(x => x.errorMessage || x.message).filter(Boolean).join(' · ') || msg;
       else msg = d.error || d.message || msg;
     } catch {}
@@ -88,7 +88,7 @@ function posterFor(item) {
   return '';
 }
 function thumbFor(item) {
-  // liggande bild för "fortsätt titta"
+  // landscape image for "continue watching"
   if (item.Type === 'Episode' && item.ImageTags && item.ImageTags.Primary) return jfImg(item.Id, 'Primary', 560, item.ImageTags.Primary);
   if (item.ParentThumbItemId && item.ParentThumbImageTag) return jfImg(item.ParentThumbItemId, 'Thumb', 560, item.ParentThumbImageTag);
   if (item.ImageTags && item.ImageTags.Thumb) return jfImg(item.Id, 'Thumb', 560, item.ImageTags.Thumb);
@@ -112,7 +112,7 @@ function libCard(item, { wide = false } = {}) {
   else if (item.Type === 'Series') sub = [item.ProductionYear, item.Status === 'Continuing' ? 'pågående' : ''].filter(Boolean).join(' · ');
   const pct = ud.PlayedPercentage || (ud.PlaybackPositionTicks && item.RunTimeTicks ? ud.PlaybackPositionTicks / item.RunTimeTicks * 100 : 0);
   const marker = ud.Played ? '<span class="check-mark">✓</span>' : (item.Type === 'Series' && ud.UnplayedItemCount ? `<span class="unplayed">${ud.UnplayedItemCount}</span>` : '');
-  // Bilden måste visas innan noimg-text; noimg ligger bakom bilden
+  // The image must come after the noimg text; noimg sits behind the image
   const src = wide ? thumbFor(item) : posterFor(item);
   return `<button class="card" data-jf="${item.Id}" data-type="${item.Type}" ${wide ? 'data-play="1"' : ''}>
     <div class="poster">${src ? `<div class="noimg">${esc(title)}</div><img loading="lazy" src="${esc(src)}" alt="" onerror="this.remove()">` : `<div class="noimg">${esc(title)}</div>`}
@@ -156,7 +156,7 @@ function showLogin() {
   loadShowcase();
 }
 
-// biblioteket som bakgrund på inloggningssidan (om administratören tillåter det)
+// the library as background on the sign-in page (if the administrator allows it)
 const LG = { data: null, i: 0, timer: null, slide: 0, loaded: false };
 function greeting() {
   const h = new Date().getHours();
@@ -196,7 +196,7 @@ async function loadShowcase() {
         ${h.genres.length ? `<div class="lg-genres">${h.genres.map(esc).join(' · ')}</div>` : ''}
         <p class="lg-overview">${esc(h.overview)}</p>
         <div class="lg-dots">${d.heroes.map((_, j) => `<button type="button" data-i="${j}" class="${j === i ? 'on' : ''}" aria-label="Visa titel ${j + 1}"></button>`).join('')}</div>`;
-      // för små eller trasiga logotyper blir suddiga när de förstoras – visa titeln som text istället
+      // logos that are too small or broken get blurry when enlarged – show the title as text instead
       const l = $('#lgShow .lg-logo');
       if (l) {
         const check = () => { if (l.isConnected && (!l.naturalWidth || l.naturalWidth < 320)) l.outerHTML = `<h2 class="lg-title">${esc(l.dataset.title)}</h2>`; };
@@ -249,7 +249,7 @@ async function boot() {
   try {
     state.me = await api('/api/me');
     start();
-  } catch { /* showLogin körs av api() */ }
+  } catch { /* showLogin is called by api() */ }
 }
 
 async function start() {
@@ -263,7 +263,7 @@ async function start() {
   $('#userName').textContent = state.me.name + (state.me.isAdmin ? ' · admin' : '');
   $('#adminBtn').hidden = !state.me.isAdmin;
   if (P.qualityFromServer && QUALITY[state.me.defaultQuality]) { P.quality = state.me.defaultQuality; $('#pQuality').value = P.quality; }
-  // dölj delar som inte är inställda (t.ex. utan Seerr eller qBittorrent)
+  // hide parts that aren't configured (e.g. without Seerr or qBittorrent)
   const f = state.me.features || {};
   $('#discoverSec').hidden = !f.seerr; $('#requestsSec').hidden = !f.seerr;
   $('#dlToggle').hidden = !f.downloads; $('#dlPanel').hidden = !f.downloads;
@@ -354,7 +354,7 @@ async function loadLibrary(reset) {
   } finally { L.loading = false; }
 }
 
-// ---------------- Seerr: upptäck ----------------
+// ---------------- Seerr: discover ----------------
 $('#discTabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   $$('#discTabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -376,7 +376,7 @@ async function loadDiscover(reset) {
   }
 }
 
-// ---------------- Seerr: beställningar ----------------
+// ---------------- Seerr: requests ----------------
 const REQ_STATUS = { 1: ['Väntar på godkännande', 'warn'], 2: ['Godkänd', 'info'], 3: ['Nekad', 'bad'], 4: ['Misslyckades', 'bad'], 5: ['Klar', 'ok'] };
 $('#reqTabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -417,7 +417,7 @@ async function loadRequests() {
   }
 }
 
-// ---------------- sök ----------------
+// ---------------- search ----------------
 let searchTimer, searchSeq = 0;
 $('#search').addEventListener('input', e => {
   clearTimeout(searchTimer);
@@ -455,19 +455,19 @@ $('#homeLink').addEventListener('click', e => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
-// ---------------- klick på kort ----------------
+// ---------------- clicks on cards ----------------
 document.addEventListener('click', e => {
   const c = e.target.closest('[data-jf],[data-tmdb]');
   if (!c || c.closest('#modal .actions')) return;
   if (c.dataset.jf) {
-    // breda kort (fortsätt titta): bilden spelar, texten under öppnar beskrivningen
+    // wide cards (continue watching): the image plays, the text below opens the details
     const onText = !!e.target.closest('.card-title, .card-sub');
     if (c.dataset.play && c.dataset.type !== 'Series' && !onText) playItem(c.dataset.jf);
     else openLibraryItem(c.dataset.jf);
   } else if (c.dataset.tmdb) openSeerrItem(c.dataset.mt, c.dataset.tmdb);
 });
 
-// ---------------- overlays och bakåtknapp ----------------
+// ---------------- overlays and the back button ----------------
 const overlays = [];
 function pushOverlay(name, close) {
   overlays.push({ name, close });
@@ -475,12 +475,12 @@ function pushOverlay(name, close) {
 }
 function closeTop() { if (overlays.length) history.back(); }
 window.addEventListener('popstate', () => {
-  // tillbaka kan hoppa flera steg (t.ex. ✕ som stänger alla vyer i rutan) – stäng ner till rätt nivå
+  // back may jump several steps (e.g. ✕ closing every view in the popup) – close down to the right level
   const target = (history.state && history.state.overlay) || 0;
   const many = overlays.length - target > 1;
   while (overlays.length > target) overlays.pop().close(many);
 });
-// Navigering inne i rutan: film → skådespelare → annan film … Tillbaka visar föregående vy, ✕ stänger allt.
+// Navigation inside the popup: movie → actor → another movie … Back shows the previous view, ✕ closes everything.
 let modalCurrent = null;
 function navModal(reopen) {
   if (!$('#modal').hidden && modalCurrent) {
@@ -553,7 +553,7 @@ async function openLibraryItem(id, replay) {
       ${item.Type === 'Series' ? '<div class="seasons"><div class="seg" id="seasonTabs"></div><div id="episodes" style="margin-top:12px"></div></div>' : ''}
       <div id="dExtra"></div>
     </div>`;
-  if ($('#modal').hidden) return; // stängd medan vi laddade
+  if ($('#modal').hidden) return; // closed while we were loading
   $('#modalBody').innerHTML = html;
   const pid = item.ProviderIds || {};
   fillRatings($('#dRatings'), { imdb: pid.Imdb, tmdb: pid.Tmdb, type: item.Type === 'Series' ? 'tv' : 'movie', tmdbScore: item.CommunityRating });
@@ -648,7 +648,7 @@ async function openSeerrItem(type, tmdbId, replay) {
   ].filter(Boolean);
   const inLib = mi.jellyfinMediaId && (mi.status === 5 || mi.status === 4);
 
-  // säsongsstatus för serier
+  // season status for series
   const seasonStatus = {};
   (mi.seasons || []).forEach(s => { seasonStatus[s.seasonNumber] = s.status; });
   (mi.requests || []).forEach(r => (r.seasons || []).forEach(s => { if (!seasonStatus[s.seasonNumber] || seasonStatus[s.seasonNumber] < 2) seasonStatus[s.seasonNumber] = 2; }));
@@ -711,7 +711,7 @@ async function openSeerrItem(type, tmdbId, replay) {
       toast(`${title} är beställd`);
       btn.textContent = '✓ Beställd';
       loadRequests();
-      // uppdatera korten som visar titeln
+      // update the cards showing this title
       $$(`.card[data-tmdb="${tmdbId}"][data-mt="${type}"] .poster`).forEach(p => {
         if (!p.querySelector('.badge:not(.type)')) p.insertAdjacentHTML('beforeend', '<span class="badge warn">Beställd</span>');
       });
@@ -825,18 +825,18 @@ if (window.WebKitPlaybackTargetAvailabilityEvent) {
   video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
     const wireless = !!video.webkitCurrentPlaybackTargetIsWireless;
     $('#pAirplay').classList.toggle('on', wireless);
-    // Strömmen byts INTE här – Apple TV tar över samma HLS-adress, och undertexterna
-    // ligger i strömmen (HLS-spår) så de följer med av sig själva.
+    // The stream is NOT switched here – the Apple TV takes over the same HLS address, and the subtitles
+    // are HLS renditions in the stream (marked for the Apple TV by the server), so they follow along.
     if (wireless && P.ms && !P.hlsSubs && P.subIndex >= 0) toast('Undertexterna följer inte med till Apple TV för den här filen');
     if (!wireless && P.ms) setTimeout(applySubtitleTrack, 500);   // back on the device: our <track> again
   });
 }
-// ---- vad klarar den här enheten? ----
+// ---- what can this device do? ----
 const CAPS = (() => {
   const v = document.createElement('video');
   const can = t => { try { return !!v.canPlayType(t).replace('no', ''); } catch { return false; } };
-  // Apples motor (Safari på Mac, alla webbläsare på iPhone/iPad). Chrome har numera också inbyggd HLS,
-  // så canPlayType räcker inte – titta på tillverkaren.
+  // Apple's engine (Safari on Mac, every browser on iPhone/iPad). Chrome has built-in HLS too nowadays,
+  // so canPlayType isn't enough – look at the vendor.
   const apple = /^Apple/.test(navigator.vendor || '') && can('application/vnd.apple.mpegurl');
   return {
     apple,
@@ -855,9 +855,9 @@ const CAPS = (() => {
 const IMAGE_SUBS = ['pgssub', 'pgs', 'dvdsub', 'dvbsub', 'vobsub', 'sub'];
 const TEXT_SUBS = ['vtt', 'srt', 'subrip', 'ass', 'ssa', 'mov_text', 'webvtt'];
 
-// Original som standard i hemnätverket – annars kodas 4K/Dolby Vision om i onödan
-// Kvalitetsval: Original, eller tak för upplösning + bithastighet (för wifi/AirPlay med 4K-remuxer
-// som toppar på 70+ Mbit/s). Quick Sync klarar 4K→1080p i ~3× realtid; Jellyfin tonmappar då till SDR.
+// Original by default on the home network – otherwise 4K/Dolby Vision would be transcoded for nothing
+// Quality options: Original, or a cap on resolution + bitrate (for Wi-Fi/AirPlay with 4K remuxes
+// peaking at 70+ Mbit/s). Quick Sync does 4K→1080p at ~3× real time; Jellyfin then tone-maps to SDR.
 const QUALITY = { orig: { bitrate: 120000000, width: 0 }, '1080-20': { bitrate: 20000000, width: 1920 }, '1080-12': { bitrate: 12000000, width: 1920 }, '720-6': { bitrate: 6000000, width: 1280 } };
 QUALITY.auto = QUALITY.orig;
 const AUTO_LADDER = ['orig', '1080-20', '1080-12', '720-6'];
@@ -870,8 +870,8 @@ function imageSubSelected() {
   const s = P.item && (P.item.MediaStreams || []).find(x => x.Type === 'Subtitle' && x.Index === P.subIndex);
   return !!(s && IMAGE_SUBS.includes((s.Codec || '').toLowerCase()));
 }
-// Nivån som faktiskt används: auto-steget, eller manuellt val. Inbrända bildundertexter kräver
-// omkodning, och 4K hinner Quick Sync inte i realtid → minst 1080p då.
+// The level actually used: the auto step, or the manual choice. Burned-in image subtitles need
+// transcoding, and Quick Sync can't do 4K in real time → at least 1080p then.
 function effLevel() {
   let q = P.quality === 'auto' ? AUTO_LADDER[P.autoLevel] : P.quality;
   if (imageSubSelected() && !QUALITY[q].width) q = '1080-20';
@@ -887,20 +887,20 @@ function deviceProfile(maxBitrate) {
   const hq = maxBitrate >= 20000000;
   const selSub = P.item && (P.item.MediaStreams || []).find(s => s.Type === 'Subtitle' && s.Index === P.subIndex);
   const burnImage = !!(selSub && IMAGE_SUBS.includes((selSub.Codec || '').toLowerCase()));
-  // Undertexter: text levereras alltid separat (WebVTT). Bildundertexter (PGS) bränns bara in
-  // när man själv valt en – annars bränner Jellyfin 12 in standardundertexten och tvingar omkodning.
-  // Undertexter: alla textundertexter som WebVTT-spår i HLS-strömmen (följer med AirPlay).
-  // Bildundertexter (PGS) bränns bara in när man själv valt en.
+  // Subtitles: text is always delivered separately (WebVTT). Image subtitles (PGS) are only burned in
+  // when chosen – otherwise Jellyfin 12 burns in the default subtitle and forces a transcode.
+  // Text subtitles are also offered as HLS renditions in the stream (for AirPlay; the player itself uses a <track>).
+  // Image subtitles (PGS) are only burned in when the user picked one.
   const subs = [
     { Format: 'vtt', Method: 'Hls' },
     ...(burnImage ? [] : IMAGE_SUBS.map(f => ({ Format: f, Method: 'External' }))),
   ];
   const video = ['h264', ...(CAPS.hevc ? ['hevc'] : []), ...(CAPS.av1 ? ['av1'] : [])];
   const audioCopy = ['aac', 'mp3', 'ac3', 'eac3', 'alac', 'flac', ...(CAPS.opus ? ['opus'] : [])];
-  // Ljud som måste kodas om (TrueHD, DTS): förlustfritt Apple Lossless 7.1 i hög kvalitet, annars kompakt
+  // Audio that must be converted (TrueHD, DTS): lossless Apple Lossless 7.1 at high quality, otherwise compact
   const audioOut = hq ? ['alac', 'eac3', 'ac3', 'aac'] : ['aac', 'eac3', 'ac3'];
   const ranges = ['SDR', 'HDR10', 'HDR10Plus', 'HLG'];
-  // Dolby Vision profil 5 och 8.x. Profil 7 (dubbellager) tar Jellyfin bort DV-lagret på och skickar HDR10.
+  // Dolby Vision profile 5 and 8.x. For profile 7 (dual layer) Jellyfin removes the DV layer and sends HDR10.
   if (CAPS.dv) ranges.push('DOVI', 'DOVIWithHDR10', 'DOVIWithHLG', 'DOVIWithSDR', 'DOVIWithHDR10Plus');
   return {
     MaxStreamingBitrate: maxBitrate,
@@ -929,7 +929,7 @@ function deviceProfile(maxBitrate) {
   };
 }
 
-// Välj Atmos-spåret (DD+) före TrueHD/DTS på Apple-enheter: då följer Atmos med till AirPods/hemmabio.
+// Prefer the Atmos track (DD+) over TrueHD/DTS on Apple devices: then Atmos reaches AirPods/home theatre.
 function preferredAudio(item) {
   const streams = (item.MediaStreams || []).filter(s => s.Type === 'Audio');
   if (streams.length < 2) return null;
@@ -956,7 +956,7 @@ function audioLabel(a) {
   return [name, chLabel(a.Channels), /atmos/i.test((a.Profile || '') + (a.DisplayTitle || '')) ? 'Atmos' : ''].filter(Boolean).join(' ');
 }
 
-// Etiketter som "Dolby Vision", "Atmos", "TrueHD 7.1"
+// Labels like "Dolby Vision", "Atmos", "TrueHD 7.1"
 function mediaBadges(streams) {
   const v = (streams || []).find(s => s.Type === 'Video');
   const audio = (streams || []).filter(s => s.Type === 'Audio');
@@ -987,7 +987,7 @@ async function playItem(itemId, { startTicks } = {}) {
     const item = await jf(`/Items/${itemId}?${qs({ userId: uid() })}`);
     if (item.Type === 'Series') { P.opening = false; return openLibraryItem(itemId); }
     if (startTicks === undefined) startTicks = item.UserData?.PlaybackPositionTicks || 0;
-    // börjar man nästan i slutet – starta om
+    // almost at the end – start over
     if (item.RunTimeTicks && startTicks > item.RunTimeTicks * 0.95) startTicks = 0;
     const wasHidden = $('#player').hidden;
     if (P.item) await stopPlayback(false);
@@ -1018,7 +1018,7 @@ async function loadStream(startSec) {
     EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true,
     AllowVideoStreamCopy: true, AllowAudioStreamCopy: true,
     DeviceProfile: deviceProfile(P.bitrate),
-    // Jellyfin 12 respekterar valt ljudspår/undertext (även "ingen") bara när MediaSourceId anges
+    // Jellyfin 12 only respects the chosen audio/subtitle track (even "none") when MediaSourceId is given
     MediaSourceId: (item.MediaSources && item.MediaSources[0] && item.MediaSources[0].Id) || item.Id,
   };
   if (P.audioIndex === null) P.audioIndex = preferredAudio(item);
@@ -1047,11 +1047,11 @@ async function loadStream(startSec) {
     }
     const d = ms.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === P.subIndex);
     if (d && IMAGE_SUBS.includes((d.Codec || '').toLowerCase()) && d.DeliveryMethod !== 'Encode') {
-      // finns det en textundertext på samma språk? använd den hellre (ingen omkodning)
+      // is there a text subtitle in the same language? prefer it (no transcoding)
       const text = ms.MediaStreams.find(s => s.Type === 'Subtitle' && s.Language === d.Language && !IMAGE_SUBS.includes((s.Codec || '').toLowerCase()));
       P.subIndex = text ? text.Index : d.Index;
       if (!text) toast(`${d.DisplayTitle || 'Undertexten'} finns bara som bild – bränns in i 1080p. Välj "Inga undertexter" för originalbild.`);
-      return loadStream(startSec); // ny begäran med rätt undertextprofil
+      return loadStream(startSec); // new request with the right subtitle profile
     }
   }
 
@@ -1064,7 +1064,7 @@ async function loadStream(startSec) {
     url = '/jf' + ms.TranscodingUrl;
   }
 
-  // välj undertexter
+  // choose subtitles
   const subStream = ms.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === P.subIndex);
   P.burnedSub = subStream && subStream.DeliveryMethod === 'Encode' ? subStream.Index : null;
   fillTrackMenus(ms);
@@ -1072,8 +1072,8 @@ async function loadStream(startSec) {
   $$('track', video).forEach(t => t.remove());
   video.removeAttribute('src');
   const isHls = url.includes('.m3u8');
-  // Safaris inbyggda HLS – krävs för Dolby Vision, Atmos och AirPlay
-  diag(`laddar ${P.item.Name} start=${Math.round(startSec || 0)} metod=${P.playMethod} ${navigator.userAgent.match(/(iPhone|iPad|Macintosh)[^)]*\)/)?.[0] || ''} Version/${navigator.userAgent.match(/Version\/([\d.]+)/)?.[1] || '?'}`);
+  // Safari's built-in HLS – required for Dolby Vision, Atmos and AirPlay
+  diag(`loading ${P.item.Name} start=${Math.round(startSec || 0)} method=${P.playMethod} ${navigator.userAgent.match(/(iPhone|iPad|Macintosh)[^)]*\)/)?.[0] || ''} Version/${navigator.userAgent.match(/Version\/([\d.]+)/)?.[1] || '?'}`);
   // #t= makes Safari start fetching at the resume point instead of 0:00. Start a little earlier (15 s) and jump to
   // the exact point once loaded: Safari often asks for a segment or two *before* its start point, and if that's
   // earlier than where Jellyfin started its job, Jellyfin restarts the whole remux (slow on large files).
@@ -1098,7 +1098,7 @@ function showPlayInfo() {
   const as = ms.MediaStreams.find(s => s.Type === 'Audio' && s.Index === P.audioIndex) || ms.MediaStreams.find(s => s.Type === 'Audio');
   const tu = ms.TranscodingUrl || '';
   const reasons = decodeURIComponent((tu.match(/TranscodeReasons=([^&]+)/) || [])[1] || '');
-  // första gissning – ersätts av Jellyfins faktiska besked (refreshPlayInfo) när strömmen startat
+  // first guess – replaced by what Jellyfin actually does (refreshPlayInfo) once the stream has started
   const videoCopied = !tu || (!/VideoCodecNotSupported|VideoLevelNotSupported|VideoProfileNotSupported|VideoBitDepthNotSupported|VideoBitrateNotSupported|ContainerBitrateExceedsLimit|VideoResolutionNotSupported/.test(reasons) && !/SubtitleMethod=Encode/.test(tu));
   const audioCopied = !tu || !/AudioCodecNotSupported|AudioChannelsNotSupported|AudioBitrateNotSupported|AudioProfileNotSupported|AudioSampleRateNotSupported/.test(reasons);
   const outAudio = (tu.match(/AudioCodec=([^&,]+)/) || [])[1] || '';
@@ -1116,7 +1116,7 @@ function showPlayInfo() {
   P.infoTimer = setTimeout(refreshPlayInfo, 4000);
 }
 
-// Vad gör Jellyfin faktiskt med bild och ljud? (kopierar eller kodar om)
+// What is Jellyfin actually doing with picture and sound? (copy or transcode)
 async function refreshPlayInfo() {
   if (!P.item || !P.ms) return;
   try {
@@ -1145,7 +1145,7 @@ function fillTrackMenus(ms) {
   const subs = ms.MediaStreams.filter(s => s.Type === 'Subtitle');
   $('#pAudio').innerHTML = audio.map(a => `<option value="${a.Index}" ${a.Index === P.audioIndex ? 'selected' : ''}>${esc(a.DisplayTitle || a.Language || 'Ljud ' + a.Index)}</option>`).join('');
   $('#pAudio').hidden = audio.length < 2;
-  // svenska och engelska först
+  // Swedish and English first
   const rank = s => (s.Language === 'swe' ? 0 : s.Language === 'eng' ? 1 : 2);
   const sorted = [...subs].sort((a, b) => rank(a) - rank(b));
   $('#pSubs').innerHTML = `<option value="-1">Inga undertexter</option>` + sorted.map(s => `<option value="${s.Index}" ${s.Index === P.subIndex ? 'selected' : ''}>${esc(s.DisplayTitle || s.Language || 'Undertext ' + s.Index)}${s.DeliveryMethod === 'Encode' ? ' (inbränd)' : ''}</option>`).join('');
@@ -1183,9 +1183,9 @@ function applySubtitleTrack() {
     tr.default = true;
     tr.addEventListener('load', () => {
       if (tr.track) tr.track.mode = 'showing';
-      diag(`undertext laddad: ${tr.label} (${tr.track && tr.track.cues ? tr.track.cues.length : '?'} repliker)`);
+      diag(`subtitle loaded: ${tr.label} (${tr.track && tr.track.cues ? tr.track.cues.length : '?'} cues)`);
     });
-    tr.addEventListener('error', () => diag(`undertext kunde inte laddas: ${tr.label} ${tr.src}`));
+    tr.addEventListener('error', () => diag(`subtitle failed to load: ${tr.label} ${tr.src}`));
     video.appendChild(tr);
     if (tr.track) { tr.track._mhExternal = true; tr.track.mode = 'showing'; }
     // embedded subtitles that haven't been prepared yet: Jellyfin reads the whole file first (can take minutes)
@@ -1201,9 +1201,9 @@ $('#pSubs').addEventListener('change', async e => {
   const idx = Number(e.target.value);
   const s = P.ms.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === idx);
   P.subIndex = idx;
-  // text-undertexter: byt spår direkt. Bildundertexter (PGS m.fl.) måste brännas in → ny ström.
+  // text subtitles: switch directly. Image subtitles (PGS etc.) must be burned in → new stream.
   const isImage = s && IMAGE_SUBS.includes((s.Codec || '').toLowerCase());
-  // textundertext som redan finns som spår i strömmen (eller avstängning) → byt direkt, annars ny ström
+  // text subtitle or off → switch the <track> directly, otherwise a new stream
   // text subtitle or "off": swap the <track> directly – only burned-in (image) subtitles need a new stream
   if (P.burnedSub === null && !isImage) { reportPlayback('/Progress'); return applySubtitleTrack(); }
   if (isImage) toast('Bildundertexter bränns in – bilden kodas om');
@@ -1247,7 +1247,7 @@ video.textTracks.addEventListener('change', () => {
     if (idx === P.subIndex && on) return;
     P.subIndex = idx;
     $('#pSubs').value = String(idx);
-    diag(`undertext vald i Apples meny: ${idx}`);
+    diag(`subtitle chosen in Apple's menu: ${idx}`);
     applySubtitleTrack();
     reportPlayback('/Progress');
   }, 400);
@@ -1293,7 +1293,7 @@ function closePlayer() {
   $('#player').hidden = true;
   if ($('#modal').hidden) document.body.style.overflow = '';
   stopPlayback(true);
-  // uppdatera öppen serie-vy (sedd-markeringar)
+  // refresh an open series view (watched marks)
   const openSeason = $('#seasonTabs button.on');
   if (openSeason && !$('#modal').hidden) {
     const sid = P.lastSeriesId;
@@ -1335,7 +1335,7 @@ async function findNextEpisode(item) {
   } catch {}
 }
 
-// dölj kontroller när musen står still
+// hide the controls when the mouse is still
 function wake() {
   const p = $('#player');
   p.classList.remove('idle');
@@ -1358,7 +1358,7 @@ window.addEventListener('beforeunload', () => {
   fetch('/jf/Sessions/Playing/Stopped', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(playbackBody()) });
 });
 
-// Uppspelning stöds bara i Safari (iPhone, iPad, Mac). Allt annat fungerar i alla webbläsare.
+// Playback is only supported in Safari (iPhone, iPad, Mac). Everything else works in every browser.
 function safariOnly(itemId, startTicks) {
   const html = `<div class="detail-body" style="padding-top:56px;text-align:center">
     <h2>Öppna i Safari för att spela</h2>
@@ -1377,12 +1377,12 @@ function safariOnly(itemId, startTicks) {
   });
 }
 
-// ---- felsökning: skicka spelarens händelser till servern ----
+// ---- diagnostics: send the player's events to the server ----
 const DIAG = { buf: [], t: null };
 function diag(msg) {
   const b = video.buffered; const ranges = [];
   for (let i = 0; i < b.length; i++) ranges.push(`${b.start(i).toFixed(1)}-${b.end(i).toFixed(1)}`);
-  DIAG.buf.push(`${new Date().toISOString().slice(11, 19)} ${msg} | t=${(video.currentTime || 0).toFixed(1)} rs=${video.readyState} ns=${video.networkState} paused=${video.paused} buf=[${ranges.join(',')}] tt=${[...video.textTracks].filter(t => t.mode === 'showing').map(t => t.label).join('/') || '-'} spår=${video.textTracks.length} sub=${P.subIndex}${P.hlsSubs ? '/hls' : ''}${video.webkitCurrentPlaybackTargetIsWireless ? ' AIRPLAY' : ''}`);
+  DIAG.buf.push(`${new Date().toISOString().slice(11, 19)} ${msg} | t=${(video.currentTime || 0).toFixed(1)} rs=${video.readyState} ns=${video.networkState} paused=${video.paused} buf=[${ranges.join(',')}] tt=${[...video.textTracks].filter(t => t.mode === 'showing').map(t => t.label).join('/') || '-'} tracks=${video.textTracks.length} sub=${P.subIndex}${P.hlsSubs ? '/hls' : ''}${video.webkitCurrentPlaybackTargetIsWireless ? ' AIRPLAY' : ''}`);
   clearTimeout(DIAG.t);
   DIAG.t = setTimeout(flushDiag, 1500);
 }
@@ -1394,14 +1394,14 @@ function flushDiag() {
 ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'pause', 'ended', 'emptied', 'abort', 'suspend'].forEach(ev => video.addEventListener(ev, () => diag(ev)));
 video.addEventListener('error', () => diag(`ERROR code=${video.error && video.error.code} ${video.error && video.error.message}`));
 let diagLastT = -1;
-setInterval(() => { if (P.item && !video.paused) { if (Math.abs(video.currentTime - diagLastT) < 0.1) diag('STÅR STILL'); diagLastT = video.currentTime; } }, 3000);
+setInterval(() => { if (P.item && !video.paused) { if (Math.abs(video.currentTime - diagLastT) < 0.1) diag('STALLED'); diagLastT = video.currentTime; } }, 3000);
 window.addEventListener('pagehide', flushDiag);
 
 // ---- automatisk kvalitet ----
-// Räknar tid då uppspelningen står still i väntan på data (även på Apple TV via AirPlay –
-// videoelementet speglar mottagarens läge). För mycket → ett steg ner. 10 min utan problem → ett steg upp.
-// Start och spolning räknas aldrig: stora filer tar 10–15 s att komma igång hos Jellyfin,
-// och det säger inget om nätet. Först när bilden rullat en stund börjar vi mäta.
+// Counts time spent stalled waiting for data (also on an Apple TV via AirPlay –
+// the video element mirrors the receiver's state). Too much → one step down. 10 min without problems → one step up.
+// Start and seeking never count: big files take 10–15 s to get going in Jellyfin,
+// and that says nothing about the network. We start measuring once the picture has been running for a while.
 const ABR = { stallStart: 0, stalls: [], graceUntil: 0, lastSwitch: 0, lastUp: 0, started: false };
 function abrGrace(ms) { ABR.graceUntil = Math.max(ABR.graceUntil, Date.now() + ms); ABR.stallStart = 0; }
 video.addEventListener('loadstart', () => { ABR.started = false; ABR.stalls = []; abrGrace(30000); });
@@ -1420,25 +1420,25 @@ setInterval(() => {
   ABR.stalls = ABR.stalls.filter(s => now - s.at < 60000);
   const current = ABR.stallStart && video.readyState < 3 ? now - ABR.stallStart : 0;
   const total = ABR.stalls.reduce((a, s) => a + s.ms, 0) + current;
-  // sänk först när det verkligen hackar: ett långt stopp, mycket väntan totalt, eller många avbrott
+  // only step down when it really stutters: one long stall, a lot of waiting in total, or many interruptions
   if ((current > 12000 || total > 20000 || ABR.stalls.length >= 4) && P.autoLevel < AUTO_LADDER.length - 1) {
-    if (now - ABR.lastUp < 120000) P.autoLocked = true; // föll direkt efter en höjning → stanna här
+    if (now - ABR.lastUp < 120000) P.autoLocked = true; // dropped right after stepping up → stay here
     P.autoLevel++;
     ABR.stalls = []; ABR.lastSwitch = now;
-    diag(`AUTO NER → ${AUTO_LADDER[P.autoLevel]} (stillastående ${Math.round(total / 1000)}s)`);
+    diag(`AUTO DOWN → ${AUTO_LADDER[P.autoLevel]} (stalled ${Math.round(total / 1000)}s)`);
     toast(`Nätverket hänger inte med – sänker till ${LEVEL_NAME[AUTO_LADDER[P.autoLevel]]}`);
     reloadAt(video.currentTime);
   } else if (P.autoLevel > 0 && !P.autoLocked && !imageSubSelected() && now - ABR.lastSwitch > 600000 && !ABR.stalls.length && !current) {
     P.autoLevel--;
     ABR.lastSwitch = now; ABR.lastUp = now;
-    diag(`AUTO UPP → ${AUTO_LADDER[P.autoLevel]}`);
+    diag(`AUTO UP → ${AUTO_LADDER[P.autoLevel]}`);
     toast(`Stabilt nätverk – höjer till ${LEVEL_NAME[AUTO_LADDER[P.autoLevel]]}`);
     reloadAt(video.currentTime);
   }
 }, 2000);
 
-// ================= HJÄLTEBANNER =================
-// Det du håller på med först, sedan det senast tillagda. Bakgrund + logga + snabbknappar.
+// ================= HERO BANNER =================
+// What you're in the middle of first, then the latest additions. Backdrop + logo + quick buttons.
 const HERO = { items: [], i: 0, timer: null, touchX: null };
 async function loadHero() {
   try {
@@ -1450,7 +1450,7 @@ async function loadHero() {
     const seen = new Set();
     const items = [];
     for (const r of resume.Items.slice(0, 1)) {
-      // avsnitt visas med seriens bakgrund och logga
+      // episodes are shown with the series' backdrop and logo
       const show = r.Type === 'Episode' ? await jf(`/Items/${r.SeriesId}?${qs({ userId: uid() })}`).catch(() => null) : r;
       if (show && (show.BackdropImageTags || []).length) { items.push({ show, play: r, resume: true }); seen.add(show.Id); }
     }
@@ -1515,11 +1515,11 @@ $('#hero').addEventListener('touchend', e => {
   const dx = e.changedTouches[0].clientX - HERO.touchX; HERO.touchX = null;
   if (Math.abs(dx) > 50) showHero(HERO.i + (dx < 0 ? 1 : -1));
 }, { passive: true });
-// genomskinligt toppfält över bannern, fast när man skrollat
+// transparent top bar over the banner, solid once scrolled
 const onScroll = () => document.body.classList.toggle('scrolled', window.scrollY > 40);
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
-// rader glider in när de syns
+// rows slide in when they come into view
 const reveal = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { en.target.classList.add('shown'); reveal.unobserve(en.target); } }), { rootMargin: '0px 0px -40px 0px' });
 $$('#home > section:not(#hero)').forEach(s => { s.classList.add('reveal'); reveal.observe(s); });
 
@@ -1541,7 +1541,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
-// Låsskärm / Kontrollcenter / AirPods-knappar
+// Lock screen / Control Center / AirPods buttons
 function updateMediaSession() {
   if (!('mediaSession' in navigator) || !P.item) return;
   const it = P.item;
@@ -1564,7 +1564,7 @@ function updateMediaSession() {
 }
 video.addEventListener('playing', updateMediaSession);
 
-// ================= AKTIVITET: vad tittar andra på =================
+// ================= ACTIVITY: what others are watching =================
 const A = { data: null, tab: 'others' };
 try { A.tab = localStorage.getItem('mh_recent_tab') || 'others'; } catch {}
 $$('#recentTabs button').forEach(b => b.classList.toggle('on', b.dataset.k === A.tab));
@@ -1677,8 +1677,8 @@ $('#castList').addEventListener('click', async e => {
     C.lastDevice = req.deviceId;
     try { localStorage.setItem('mh_cast_dev', req.deviceId); } catch {}
     const st = await api('/api/cast/play', { method: 'POST', body: req });
-    closeTop(); // stäng väljaren
-    if (!$('#player').hidden) closeTop(); // stäng lokala spelaren
+    closeTop(); // close the picker
+    if (!$('#player').hidden) closeTop(); // close the local player
     C.status = st;
     renderCast();
     openRemote();
@@ -1689,7 +1689,7 @@ $('#castList').addEventListener('click', async e => {
   }
 });
 
-// knappar som startar casting
+// buttons that start casting
 $('#pCast').addEventListener('click', () => {
   if (!P.item) return;
   video.pause();
@@ -1779,13 +1779,13 @@ function renderCast() {
   const poster = posterFor(it.Type === 'Episode' ? { Id: it.SeriesId, ImageTags: { Primary: 'x' } } : it);
   const playing = st.state === 'PLAYING';
   const pct = st.duration ? st.position / st.duration * 100 : 0;
-  // minifält
+  // mini bar
   $('#castBarTitle').textContent = title;
   $('#castBarDev').textContent = `${STATE_TXT[st.state] || st.state} på ${st.device.name}`;
   if ($('#castBarImg').dataset.src !== poster) { $('#castBarImg').src = poster; $('#castBarImg').dataset.src = poster; }
   $('#castBarProg').style.width = pct.toFixed(1) + '%';
   $('#castBarPlay').textContent = playing ? '❚❚' : '▶';
-  // fjärrkontroll
+  // remote control
   $('#remoteDev').textContent = st.device.name;
   $('#remoteTitle').textContent = title;
   $('#remoteSub').textContent = sub;

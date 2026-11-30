@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Skapar web/indexers.json – privata och halvprivata sökkällor i Prowlarr med de fält de kräver.
-// Användning: node tools/gen-indexers.js http://localhost:9696 <prowlarr-api-nyckel>
+// Creates web/indexers.json – private and semi-private Prowlarr indexers with the fields they need.
+// Usage: node tools/gen-indexers.js http://localhost:9696 <prowlarr-api-key>
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');

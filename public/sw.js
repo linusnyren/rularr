@@ -1,5 +1,5 @@
-// Rularr service worker – kör bara över HTTPS (krav från webbläsarna).
-// Skalet hämtas nätverk-först (så uppdateringar syns direkt), affischer cachas.
+// Rularr service worker – only runs over HTTPS (a browser requirement).
+// The shell is fetched network-first (so updates show up immediately), posters are cached.
 const SHELL = 'rularr-shell-v6';
 const IMAGES = 'mh-img-v1';
 const SHELL_FILES = ['/', '/style.css', '/i18n.js', '/i18n-en.js', '/app.js', '/details.js', '/admin.js', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
@@ -16,7 +16,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  // video, API och inloggning går alltid direkt till servern
+  // video, API and sign-in always go straight to the server
   if (/^\/(api|jf\/videos|jf\/Videos|jf\/Sessions)/.test(url.pathname) || req.headers.has('range')) return;
 
   if (/^\/jf\/Items\/[^/]+\/Images\//.test(url.pathname)) {
@@ -34,7 +34,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.pathname.startsWith('/jf/')) return;
 
-  // skalet: nätverk först, cache om servern inte nås
+  // the shell: network first, cache if the server can't be reached
   e.respondWith(fetch(req).then(res => {
     if (res.ok) caches.open(SHELL).then(c => c.put(req.mode === 'navigate' ? '/' : req, res.clone()));
     return res;

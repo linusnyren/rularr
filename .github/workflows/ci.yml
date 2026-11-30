@@ -21,12 +21,12 @@ jobs:
           $t = $null; $e = $null
           [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$t, [ref]$e) | Out-Null
           if ($e.Count) { $e | ForEach-Object { Write-Error $_.Message }; exit 1 }
-          # måste fungera i Windows PowerShell 5.1 – inga PS7-operatorer
+          # must work in Windows PowerShell 5.1 – no PS7-only operators
           if ((Get-Content install.ps1 -Raw) -match '\?\?|\s&&\s|\s\|\|\s|\?\.') { Write-Error 'PS7-only syntax in install.ps1'; exit 1 }
       - name: Compose generator
         run: |
           node -e "const c=require('./installer/lib/compose');const a={...c.defaults(),password:'testpassword'};const g=c.generate(a);if(!g.compose.includes('rularr:'))process.exit(1);console.log(Object.keys(g.ports).join(', '))"
-          # Windows: sökvägar via RULARR_HOME, enheter med snedstreck framåt
+          # Windows: paths via RULARR_HOME, drives with forward slashes
           node -e "const c=require('./installer/lib/compose');const a={...c.defaults(),password:'testpassword',installDir:'/rularr',hostDir:'C:\\\\Users\\\\x\\\\rularr',mediaDir:'D:\\\\Media'};if(c.validate(a).length)throw c.validate(a);const g=c.generate(a);if(!g.env.includes('RULARR_HOME=C:/Users/x/rularr')||!g.env.includes('MEDIA_DIR=D:/Media')||!g.compose.includes('\${RULARR_HOME}/config/jellyfin'))process.exit(1)"
       - name: Build images
         run: |

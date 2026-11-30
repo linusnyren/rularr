@@ -1,6 +1,6 @@
-// Biblioteksvisning på inloggningssidan: bakgrundsbilder, logotyper och affischer från Jellyfin.
-// Ingen inloggning krävs, så den visas bara där administratören tillåtit det (standard: bara hemnätet),
-// och bilder lämnas bara ut för titlarna som just nu ingår i visningen.
+// Library showcase on the sign-in page: backdrops, logos and posters from Jellyfin.
+// No sign-in is required, so it's only shown where the administrator allows it (default: home network only),
+// and images are only served for the titles currently in the showcase.
 'use strict';
 
 const ADULT = /^(18|R18|X|XXX|NC-17|AO|DE-18|FSK-18|FR-18)$/i;

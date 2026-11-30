@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Rularr – one place to rule them all.
-# Installerar Jellyfin, Seerr, Radarr, Sonarr, Prowlarr, Bazarr, qBittorrent och Rularr med Docker.
+# Installs Jellyfin, Seerr, Radarr, Sonarr, Prowlarr, Bazarr, qBittorrent and Rularr with Docker.
 #
 #   curl -fsSL https://raw.githubusercontent.com/linusnyren/rularr/main/install.sh | bash
 #
-# Valfria variabler: RULARR_DIR (installationsmapp), RULARR_MODE (web|cli), RULARR_REPO (ägare/repo),
+# Optional variables: RULARR_DIR (install folder), RULARR_MODE (web|cli), RULARR_REPO (owner/repo),
 #                    RULARR_INSTALLER_IMAGE, RULARR_IMAGE, INSTALLER_PORT (standard 8590)
 set -euo pipefail
 
@@ -17,12 +17,12 @@ PORT="${INSTALLER_PORT:-8590}"
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
 fail() { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
-# språk: svenska om datorn är på svenska, annars engelska
+# language: Swedish if the computer is in Swedish, otherwise English
 LOC="${RULARR_LANG:-${LC_ALL:-${LANG:-}}}"
 [ -z "$LOC" ] && [ "$(uname -s)" = "Darwin" ] && LOC="$(defaults read -g AppleLocale 2>/dev/null || true)"
 case "$LOC" in sv*|SV*) SV=1 ;; *) SV=0 ;; esac
 m() { if [ "$SV" = 1 ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
-# läs från terminalen även när skriptet körs via `curl | bash`
+# read from the terminal even when the script runs via `curl | bash`
 ask() { local q="$1" def="${2:-}" ans; if [ -r /dev/tty ]; then printf '%s%s: ' "$q" "${def:+ [$def]}" > /dev/tty; read -r ans < /dev/tty || true; fi; echo "${ans:-$def}"; }
 
 cat <<'EOF'
@@ -60,7 +60,7 @@ fi
 $DOCKER compose version >/dev/null 2>&1 || fail "$(m "Docker Compose v2 saknas" "Docker Compose v2 is missing"): https://docs.docker.com/compose/install/"
 info "✓ Docker $($DOCKER version --format '{{.Server.Version}}' 2>/dev/null) $(m med with) Compose"
 
-# ---------------------------------------------------------------- mapp och läge
+# ---------------------------------------------------------------- folder and mode
 DEFAULT_DIR="/opt/rularr"; [ "$OS" = "Darwin" ] && DEFAULT_DIR="$HOME/rularr"
 DIR="${RULARR_DIR:-$(ask "$(m Installationsmapp 'Install folder')" "$DEFAULT_DIR")}"
 case "$DIR" in /*) ;; *) DIR="$PWD/$DIR";; esac
@@ -84,7 +84,7 @@ ARGS=(--rm --name rularr-installer -v /var/run/docker.sock:/var/run/docker.sock 
       -e "RULARR_DIR=$DIR" -e "RULARR_HOST=$HOST_IP" -e "TZ=$TZ_NAME" -e "RULARR_IMAGE=$RULARR_IMAGE" -e "RULARR_LANG=${LOC:-en_US}")
 [ -n "${RULARR_PORT_OFFSET:-}" ] && ARGS+=(-e "RULARR_PORT_OFFSET=$RULARR_PORT_OFFSET")
 [ -n "${RULARR_PROJECT:-}" ] && ARGS+=(-e "RULARR_PROJECT=$RULARR_PROJECT")
-# grafikkrets för hårdvaruacceleration i Jellyfin (Intel/AMD)
+# graphics for hardware acceleration in Jellyfin (Intel/AMD)
 if [ -e /dev/dri/renderD128 ]; then ARGS+=(-e RULARR_HAS_DRI=1 -e "RULARR_RENDER_GID=$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo '')"); fi
 
 if [ "$MODE" = "cli" ]; then

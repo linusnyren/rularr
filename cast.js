@@ -1,6 +1,6 @@
-// Casting: DLNA-tv:ar (upptäcks via SSDP) och Apple TV via Home Assistant.
-// Servern styr mottagaren och rapporterar tittarposition till Jellyfin,
-// så det fungerar även när telefonen som startade uppspelningen är låst.
+// Casting: DLNA TVs (discovered via SSDP) and Apple TV via Home Assistant.
+// The server controls the receiver and reports the watch position to Jellyfin,
+// so it keeps working when the phone that started playback is locked.
 'use strict';
 const dgram = require('node:dgram');
 
@@ -77,7 +77,7 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
       const found = await Promise.all(locs.map(l => describe(l).catch(() => null)));
       const seen = new Set();
       for (const d of found.filter(Boolean)) { dlnaDevices.set(d.id, d); seen.add(d.id); }
-      // ta bort enheter som inte svarat på 10 min
+      // drop devices that haven't answered for 10 min
       for (const [id, d] of dlnaDevices) { if (seen.has(id)) d.seen = Date.now(); else if (Date.now() - (d.seen || 0) > 600e3) dlnaDevices.delete(id); }
       lastScan = Date.now();
     })().finally(() => { scanning = null; });
@@ -136,18 +136,18 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
 
   function profileFor(dev, { burnSubs, bitrate }) {
     const fmts = ['srt', 'subrip', 'ass', 'ssa', 'vtt', 'pgssub', 'dvdsub', 'dvbsub', 'sub'];
-    // Utan inbränning: bädda in (originalfil) eller leverera separat (ignoreras) – annars bränner
-    // Jellyfin 12 in användarens standardundertext även när man valt "inga".
+    // No burn-in: embed (original file) or deliver separately (ignored) – otherwise
+    // Jellyfin 12 burns in the user's default subtitle even when "none" was chosen.
     const subs = burnSubs ? [] : [...fmts.map(f => ({ Format: f, Method: 'Embed' })), ...fmts.map(f => ({ Format: f, Method: 'External' }))];
     if (dev.kind === 'airplay') {
       return {
         MaxStreamingBitrate: bitrate, MaxStaticBitrate: bitrate,
         DirectPlayProfiles: [{ Container: 'mp4,m4v,mov', Type: 'Video', VideoCodec: 'h264,hevc', AudioCodec: 'aac,ac3,eac3,mp3,alac,flac' }],
-        // TrueHD/DTS → Apple Lossless 7.1; DD+ Atmos och Dolby Vision 5/8 kopieras orörda
+        // TrueHD/DTS → Apple Lossless 7.1; DD+ Atmos and Dolby Vision 5/8 are copied untouched
         TranscodingProfiles: [{ Container: 'mp4', Type: 'Video', VideoCodec: 'hevc,h264', AudioCodec: 'alac,eac3,ac3,aac', Protocol: 'hls', Context: 'Streaming', MaxAudioChannels: '8', MinSegments: '2', BreakOnNonKeyFrames: true }],
         CodecProfiles: [{ Type: 'Video', Codec: 'hevc', Conditions: [{ Condition: 'EqualsAny', Property: 'VideoRangeType', Value: 'SDR|HDR10|HDR10Plus|HLG|DOVI|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus', IsRequired: false }] }],
         ContainerProfiles: [],
-        // textundertexter som HLS-spår (Apple TV visar dem själv); bara bildundertexter bränns in
+        // text subtitles as HLS renditions (the Apple TV shows them itself); only image subtitles are burned in
         SubtitleProfiles: burnSubs ? [{ Format: 'vtt', Method: 'Hls' }] : [{ Format: 'vtt', Method: 'Hls' }, ...['pgssub', 'dvdsub', 'dvbsub'].map(f => ({ Format: f, Method: 'External' }))],
       };
     }
@@ -178,11 +178,11 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
     };
     let info = await ask(false);
     if (info.ErrorCode) throw err(400, 'Jellyfin: ' + info.ErrorCode);
-    // inget val gjort → använd användarens standardundertext från Jellyfin
+    // nothing chosen → use the user's default subtitle from Jellyfin
     if (c.subIndex == null) c.subIndex = info.MediaSources[0].DefaultSubtitleStreamIndex ?? -1;
     const subStream = c.subIndex >= 0 && ms0 && ms0.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === c.subIndex);
-    // Bränn in när: AirPlay, extern undertextfil (Bazarr), eller när strömmen ändå kodas om (TS kan inte bära undertexter).
-    // Originalfil + inbäddad undertext → tv:n visar den själv.
+    // Burn in when: AirPlay, external subtitle file (Bazarr), or when the stream is transcoded anyway (TS can't carry subtitles).
+    // Original file + embedded subtitle → the TV shows it itself.
     const isImage = !!subStream && ['pgssub', 'dvdsub', 'dvbsub', 'vobsub'].includes((subStream.Codec || '').toLowerCase());
     const burnSubs = !!subStream && (c.dev.kind === 'airplay' ? isImage : (subStream.IsExternal || !!info.MediaSources[0].TranscodingUrl));
     if (burnSubs) info = await ask(true);
@@ -193,12 +193,12 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
   function playbackBody(s, c, startSec, burnSubs) {
     const body = {
       UserId: s.userId, MaxStreamingBitrate: c.bitrate,
-      // AirPlay/HLS har absolut tidslinje (vi spolar efter start); progressiv DLNA-omkodning startar på rätt ställe
+      // AirPlay/HLS has an absolute timeline (we seek after start); progressive DLNA transcoding starts at the right point
       StartTimeTicks: c.dev.kind === 'dlna' ? Math.round(startSec * 1e7) : 0,
       AutoOpenLiveStream: true, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true,
       AllowVideoStreamCopy: true, AllowAudioStreamCopy: true,
       DeviceProfile: profileFor(c.dev, { burnSubs, bitrate: c.bitrate }),
-      // Jellyfin 12 respekterar valt ljud/undertext bara när MediaSourceId anges
+      // Jellyfin 12 only respects the chosen audio/subtitle when MediaSourceId is given
       MediaSourceId: (c.item.MediaSources && c.item.MediaSources[0] && c.item.MediaSources[0].Id) || c.item.Id,
     };
     if (c.audioIndex != null) body.AudioStreamIndex = c.audioIndex;
@@ -227,7 +227,7 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
     const reasons = (ms.TranscodingUrl || '').match(/TranscodeReasons=([^&]+)/);
     return {
       url, mode, mime, features, msId: ms.Id, playSessionId: info.PlaySessionId,
-      // HLS och direktfiler har absolut tid; progressiv omkodning börjar på 0 vid StartTimeTicks
+      // HLS and direct files have absolute time; progressive transcoding starts at 0 at StartTimeTicks
       offset: mode === 'transcode' && c.dev.kind === 'dlna' ? startSec : 0,
       reasons: reasons ? decodeURIComponent(reasons[1]) : '',
       burnSubs,
@@ -250,7 +250,7 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
     await soap(avt, 'SetAVTransportURI', { InstanceID: 0, CurrentURI: st.url, CurrentURIMetaData: didl });
     await soap(avt, 'Play', { InstanceID: 0, Speed: 1 });
     if (st.mode === 'direct' && c.startSec > 5) {
-      // vänta tills tv:n faktiskt spelar innan vi hoppar fram
+      // wait until the TV is actually playing before seeking
       for (let i = 0; i < 20; i++) {
         await new Promise(r => setTimeout(r, 1000));
         const ti = await soap(avt, 'GetTransportInfo', { InstanceID: 0 }).catch(() => '');
@@ -312,7 +312,7 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
     };
   }
 
-  // bevakning: rapportera till Jellyfin var 10:e sekund, avsluta när tv:n stannat
+  // monitoring: report to Jellyfin every 10 seconds, stop when the TV has stopped
   function startWatch(s, c) {
     clearInterval(c.timer);
     let stoppedTicks = 0;
@@ -348,7 +348,7 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
     if (!dev) throw err(404, 'Hittar inte mottagaren – är den påslagen?');
     const item = await jf(s, `/Items/${itemId}?userId=${s.userId}`);
     if (dryRun) {
-      // visar bara vad som skulle skickas – inget spelas
+      // only shows what would be sent – nothing is played
       const c = { dev, item, startSec: Number(startSec) || 0, audioIndex: audioIndex ?? null, subIndex: subIndex ?? null, bitrate: Math.min(Number(bitrate) || 120e6, 120e6) };
       const st = await buildStream(s, c, c.startSec);
       return { dryRun: true, device: dev.name, mode: st.mode, reasons: st.reasons, burnSubs: st.burnSubs, subIndex: c.subIndex, mime: st.mime, offset: st.offset, url: st.url.replace(/(ApiKey|api_key)=[^&]+/gi, '$1=***') };
@@ -404,7 +404,7 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
           else await soap(avt, 'Seek', { InstanceID: 0, Unit: 'REL_TIME', Target: hms(target) });
           c.lastPos = target;
         } else {
-          // progressiv omkodning kan inte spola – starta om strömmen från ny position
+          // progressive transcoding can't seek – restart the stream from the new position
           await restart(s, c, target);
         }
         break;
@@ -437,14 +437,14 @@ module.exports = function createCast({ CFG, jfAuthHeader }) {
       haDevices().catch(() => []),
     ]);
     return {
-      // bara mottagare som kan visa video (Sonos m.fl. högtalare filtreras bort)
+      // only receivers that can show video (Sonos and other speakers are filtered out)
       devices: [...ha, ...dl.filter(d => !d.mimes.length || d.mimes.some(m => m.startsWith('video/')))].map(d => ({ id: d.id, name: d.name, kind: d.kind, model: d.model })),
       homeAssistant: haOn(),
     };
   }
 
-  // värm upp listan vid start
-  // ingen automatisk sökning vid start – tv:n kontaktas bara när någon öppnar "Spela på"
+  // warm up the list at start
+  // no automatic discovery at start – the TV is only contacted when someone opens "Play on"
 
   return { devices, play, control, status };
 };

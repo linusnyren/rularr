@@ -75,7 +75,7 @@ The installer doesn't just start containers, it **wires everything together**:
 - Jellyfin: first-run setup, your admin account, *Movies* and *TV* libraries, hardware acceleration if your machine has it
 - Radarr & Sonarr: media folders and qBittorrent as download client
 - Prowlarr: syncs indexers to Radarr and Sonarr (and FlareSolverr if selected)
-- Bazarr: connected to Radarr/Sonarr with Swedish + English subtitles
+- Bazarr: connected to Radarr/Sonarr with subtitles in your language
 - Seerr: connected to Jellyfin, your libraries, Radarr and Sonarr
 - Optional VPN for downloads (WireGuard via gluetun)
 - Folder layout following [TRaSH Guides](https://trash-guides.info/) so imports are instant hardlinks, not copies

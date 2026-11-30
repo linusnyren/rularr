@@ -1,18 +1,18 @@
 'use strict';
-// Språkstöd. Gränssnittet är skrivet på svenska; för andra språk översätts texten i sidan när den visas
-// (även sådant som läggs till senare), liksom knapptexter, platshållare, verktygstips och dialogrutor.
-// Språket följer webbläsarens/datorns inställning: svenska → svenska, annars engelska. Kan ändras i användarmenyn.
-// Ordboken ligger i i18n-en.js: exakta texter och mönster där {0}, {1} … står för det som varierar.
+// Languages. The interface is written in Swedish; for other languages the text on the page is translated when shown
+// (also content added later), as are button texts, placeholders, tooltips and dialogs.
+// The language follows the browser/computer setting: Swedish → Swedish, otherwise English. Can be changed in the user menu.
+// The dictionary is in i18n-en.js: exact texts and patterns where {0}, {1} … stand for the parts that vary.
 (function () {
   const KEY = 'rularr_lang';
   const SUPPORTED = ['sv', 'en'];
   let pref = 'auto';
-  try { pref = localStorage.getItem(KEY) || 'auto'; } catch { /* privat läge */ }
+  try { pref = localStorage.getItem(KEY) || 'auto'; } catch { /* private mode */ }
   const fromBrowser = () => {
     for (const l of navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en']) {
       const base = String(l).toLowerCase().split('-')[0];
       if (SUPPORTED.includes(base)) return base;
-      if (base === 'nb' || base === 'nn' || base === 'no' || base === 'da') return 'sv';   // skandinaviska läser svenska lättare
+      if (base === 'nb' || base === 'nn' || base === 'no' || base === 'da') return 'sv';   // Scandinavians read Swedish more easily
     }
     return 'en';
   };
@@ -20,10 +20,10 @@
   const browserEn = (navigator.languages || []).find(l => /^en\b/i.test(l));
   window.LANG = LANG;
   window.LANG_PREF = SUPPORTED.includes(pref) ? pref : 'auto';
-  window.LOCALE = LANG === 'sv' ? 'sv-SE' : (browserEn || 'en-US');   // datum och tal
+  window.LOCALE = LANG === 'sv' ? 'sv-SE' : (browserEn || 'en-US');   // dates and numbers
   window.DEC = LANG === 'sv' ? ',' : '.';                              // decimaltecken
   document.documentElement.lang = LANG;
-  // servern behöver språket för Seerr (titlar och beskrivningar)
+  // the server needs the language for Seerr (titles and descriptions)
   document.cookie = `rularr_lang=${LANG}; path=/; max-age=31536000; samesite=lax`;
   window.setLanguage = l => {
     try { if (l === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, l); } catch {}
@@ -35,7 +35,7 @@
   const D = window.I18N_EN || { exact: {}, patterns: [] };
   const EXACT = new Map(Object.entries(D.exact));
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // mest specifika mönstret först (längst fast text), så att "Visa alla {0}" vinner över "Visa {0}"
+  // most specific pattern first (longest fixed text), so that "Visa alla {0}" wins over "Visa {0}"
   const PATTERNS = [...D.patterns].sort((a, b) => b[0].replace(/\{\d\}/g, '').length - a[0].replace(/\{\d\}/g, '').length).map(([sv, en]) => [new RegExp('^' + esc(sv).replace(/\\\{(\d)\\\}/g, '([\\s\\S]+?)') + '$'), en]);
 
   function core(s, depth) {
@@ -47,7 +47,7 @@
       const m = re.exec(s);
       if (m) return en.replace(/\{(\d)\}/g, (_, i) => translate(m[Number(i) + 1], depth + 1));
     }
-    // rader ihopsatta av flera delar: "Ompackning · 4K (orörd) · DD+ 5.1 (orört)"
+    // lines made of several parts: "Ompackning · 4K (orörd) · DD+ 5.1 (orört)"
     if (s.includes(' · ')) {
       const parts = s.split(' · ');
       const tr = parts.map(p => translate(p, depth + 1));
@@ -85,7 +85,7 @@
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       if (n.nodeType === 3) textNode(n);
-      else if (SKIP.has(n.nodeName)) { /* barnen hoppas över via skipped() */ }
+      else if (SKIP.has(n.nodeName)) { /* children are skipped via skipped() */ }
       else for (const a of ATTRS) { const v = n.getAttribute(a); if (v) { const t = translate(v); if (t !== v) n.setAttribute(a, t); } }
     }
   }

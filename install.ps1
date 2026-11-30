@@ -1,12 +1,12 @@
-# Rularr – one place to rule them all. Installation för Windows (Docker Desktop).
-# Installerar Jellyfin, Seerr, Radarr, Sonarr, Prowlarr, Bazarr, qBittorrent och Rularr.
+# Rularr – one place to rule them all. Installer for Windows (Docker Desktop).
+# Installs Jellyfin, Seerr, Radarr, Sonarr, Prowlarr, Bazarr, qBittorrent and Rularr.
 #
-#   Öppna PowerShell och kör:
+#   Open PowerShell and run:
 #   irm https://raw.githubusercontent.com/linusnyren/rularr/main/install.ps1 | iex
 #
 # Valfria variabler: $env:RULARR_DIR, $env:RULARR_MEDIA_DIR, $env:RULARR_MODE (web|cli),
 #                    $env:RULARR_INSTALLER_IMAGE, $env:RULARR_IMAGE, $env:INSTALLER_PORT
-# Fungerar i Windows PowerShell 5.1 och PowerShell 7.
+# Works in Windows PowerShell 5.1 and PowerShell 7.
 
 function Install-Rularr {
   $ErrorActionPreference = 'Stop'
@@ -15,7 +15,7 @@ function Install-Rularr {
   $RularrImage = if ($env:RULARR_IMAGE) { $env:RULARR_IMAGE } else { "ghcr.io/$Owner/rularr:latest" }
   $Port = if ($env:INSTALLER_PORT) { $env:INSTALLER_PORT } else { '8590' }
 
-  # språk: svenska om Windows är på svenska, annars engelska
+  # language: Swedish if Windows is in Swedish, otherwise English
   $Loc = if ($env:RULARR_LANG) { $env:RULARR_LANG } else { (Get-Culture).Name }
   $Sv = $Loc -like 'sv*'
   function M($s, $e) { if ($Sv) { $s } else { $e } }
@@ -66,7 +66,7 @@ function Install-Rularr {
   if ($LASTEXITCODE -ne 0) { Fail (M 'Docker Compose saknas – uppdatera Docker Desktop.' 'Docker Compose is missing – update Docker Desktop.') }
   Say ("Docker " + (docker version --format '{{.Server.Version}}' 2>$null) + (M ' med Compose' ' with Compose'))
 
-  # ------------------------------------------------------------ mappar och läge
+  # ------------------------------------------------------------ folders and mode
   $dir = if ($env:RULARR_DIR) { $env:RULARR_DIR } else { Ask (M 'Installationsmapp (inställningar och docker-compose.yml)' 'Install folder (settings and docker-compose.yml)') (Join-Path $env:USERPROFILE 'rularr') }
   $dir = [System.IO.Path]::GetFullPath($dir)
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -82,7 +82,7 @@ function Install-Rularr {
     $mode = if ((Ask (M 'Välj' 'Choose') '1') -eq '2') { 'cli' } else { 'web' }
   }
 
-  # datorns adress i hemnätet (för länkarna i slutet) och tidszon
+  # the computer's address on the home network (for the links at the end) and time zone
   $hostIp = 'localhost'
   try {
     $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
@@ -105,19 +105,19 @@ function Install-Rularr {
   docker pull -q $InstallerImage 2>$null | Out-Null
   if ($LASTEXITCODE -ne 0) { Say ((M '(kunde inte hämta ' "(couldn't download ") + $InstallerImage + (M ' – använder lokal version om den finns)' ' – using a local copy if there is one)')) }
 
-  # installationsmappen monteras på /rularr; installern får veta datorns sökväg (C:/Users/…) separat
+  # the install folder is mounted at /rularr; the installer is told the computer's path (C:/Users/…) separately
   $hostDir = $dir -replace '\\', '/'
   $dockerArgs = @('run', '--rm', '--name', 'rularr-installer',
     '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', "${dir}:/rularr",
     '-e', 'RULARR_DIR=/rularr', '-e', "RULARR_HOST_DIR=$hostDir", '-e', 'RULARR_HOST_OS=windows',
     '-e', "RULARR_MEDIA_DIR=$($mediaDefault -replace '\\', '/')", '-e', "RULARR_HOST=$hostIp", '-e', "TZ=$tz", '-e', "RULARR_IMAGE=$RularrImage", '-e', "RULARR_LANG=$Loc")
-  # för den som redan har tjänster på standardportarna, eller vill ha flera installationer
+  # for those who already have services on the default ports, or want several installs
   if ($env:RULARR_PORT_OFFSET) { $dockerArgs += @('-e', "RULARR_PORT_OFFSET=$($env:RULARR_PORT_OFFSET)") }
   if ($env:RULARR_PROJECT) { $dockerArgs += @('-e', "RULARR_PROJECT=$($env:RULARR_PROJECT)") }
 
   Write-Host ''
   if ($mode -eq 'cli') {
-    $tty = if ([Console]::IsInputRedirected) { '-i' } else { '-it' }   # svar via pipe fungerar också
+    $tty = if ([Console]::IsInputRedirected) { '-i' } else { '-it' }   # answers via a pipe work too
     docker @dockerArgs $tty $InstallerImage cli
   } else {
     $url = "http://localhost:$Port"

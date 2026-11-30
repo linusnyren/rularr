@@ -1,7 +1,7 @@
 'use strict';
-// Mer innehåll i detaljvyerna: betyg (IMDb, Rotten Tomatoes, TMDb), skådespelare med foto, regi/manus/skapare,
-// studio/kanal, liknande titlar och personsidor med biografi och filmografi.
-// Använder hjälpfunktionerna i app.js (api, jf, qs, esc, uid, jfImg, tmdbImg, libCard, seerrCard, openModal …).
+// More in the detail views: ratings (IMDb, Rotten Tomatoes, TMDb), cast with photos, director/writers/creator,
+// studio/network, similar titles and person pages with biography and filmography.
+// Uses the helpers in app.js (api, jf, qs, esc, uid, jfImg, tmdbImg, libCard, seerrCard, openModal …).
 
 const fmtVotes = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', DEC) + ' mn' : n >= 1e3 ? Math.round(n / 1e3) + ' tn' : String(n);
 const fmtScore = x => Number(x).toFixed(1).replace('.', DEC);
@@ -33,9 +33,9 @@ async function fillRatings(el, { imdb, tmdb, type, tmdbScore }) {
   try {
     const r = await api(`/api/ratings?${qs({ imdb: imdb || '', tmdb: tmdb || '', type })}`);
     if (el.isConnected) el.innerHTML = ratingsHtml(r, tmdbScore);
-  } catch { /* betyg är bonus */ }
+  } catch { /* ratings are a bonus */ }
 }
-// IMDb-betyg för avsnitt i en säsong
+// IMDb ratings for the episodes of a season
 async function fillEpisodeRatings(box) {
   const els = [...box.querySelectorAll('[data-imdb]')];
   if (!els.length) return;
@@ -71,7 +71,7 @@ document.addEventListener('click', e => {
   openPerson({ jfId: p.dataset.personJf, tmdb: p.dataset.personTmdb, name: p.dataset.personName });
 });
 
-// ---------------- extra innehåll: bibliotekstitel ----------------
+// ---------------- extra content: library title ----------------
 async function libraryExtras(item) {
   const box = $('#dExtra');
   if (!box) return;
@@ -92,7 +92,7 @@ async function libraryExtras(item) {
   } catch {}
 }
 
-// ---------------- extra innehåll: Seerr-titel ----------------
+// ---------------- extra content: Seerr title ----------------
 async function seerrExtras(d, type) {
   const box = $('#dExtra');
   if (!box) return;
@@ -121,8 +121,8 @@ async function openPerson({ jfId, tmdb, name }, replay) {
   try {
     if (jfId) jp = await jf(`/Items/${jfId}?${qs({ userId: uid() })}`);
     else if (name) {
-      // Jellyfins personsökning hittar inte alltid hela namn eller namn med accenter ("Timothée Chalamet"),
-      // så prova även efternamn och förnamn. Matcha på TMDb-id i första hand, annars på namnet.
+      // Jellyfin's person search doesn't always find full names or names with accents ("Timothée Chalamet"),
+      // so also try the last and first name. Match on the TMDb id first, otherwise on the name.
       const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
       const words = name.split(/\s+/).filter(w => w.length > 2);
       const terms = [...new Set([name, words[words.length - 1], words[0]].filter(Boolean))];
@@ -133,7 +133,7 @@ async function openPerson({ jfId, tmdb, name }, replay) {
         if (jp) break;
       }
     }
-  } catch { /* personen finns inte i biblioteket */ }
+  } catch { /* the person isn't in the library */ }
   if (!tmdb && jp && jp.ProviderIds && jp.ProviderIds.Tmdb) tmdb = jp.ProviderIds.Tmdb;
   const seerrOn = !!(state.me.features && state.me.features.seerr);
   const [p, credits, lib] = await Promise.all([
@@ -156,11 +156,11 @@ async function openPerson({ jfId, tmdb, name }, replay) {
   ].filter(Boolean);
   const bio = (p && p.biography) || (jp && jp.Overview) || '';
 
-  // i biblioteket – markera dem i filmografin också
+  // in the library – mark those in the filmography too
   const libItems = (lib && lib.Items) || [];
   const inLib = new Map(libItems.filter(i => i.ProviderIds && i.ProviderIds.Tmdb).map(i => [`${i.Type === 'Series' ? 'tv' : 'movie'}:${i.ProviderIds.Tmdb}`, i]));
   const roles = uniqBy(((credits && credits.cast) || [])
-    .filter(c => !(c.genreIds || []).some(g => g === 10767 || g === 10763))            // pratshower och nyheter
+    .filter(c => !(c.genreIds || []).some(g => g === 10767 || g === 10763))            // talk shows and news
     .filter(c => !/^(self|himself|herself|themselves|narrator \(voice\))$/i.test(c.character || '')), c => `${c.mediaType}:${c.id}`)
     .map(c => inLib.has(`${c.mediaType}:${c.id}`) ? { ...c, mediaInfo: { status: 5 } } : c);
   const known = [...roles].filter(c => c.posterPath).sort((a, b) => (b.voteCount || 0) - (a.voteCount || 0)).slice(0, 16);

@@ -1,6 +1,6 @@
-// Bygger docker-compose.yml + .env för en komplett arr-stack med Rularr.
-// Mappstruktur enligt TRaSH Guides: <media>/torrents/{movies,tv} och <media>/media/{movies,tv}
-// på EN montering (/data) så att Radarr/Sonarr kan hårdlänka i stället för att kopiera.
+// Builds docker-compose.yml + .env for a complete *arr stack with Rularr.
+// Folder layout per the TRaSH Guides: <media>/torrents/{movies,tv} and <media>/media/{movies,tv}
+// on ONE mount (/data) so Radarr/Sonarr can hardlink instead of copying.
 'use strict';
 
 const SERVICES = {
@@ -27,13 +27,13 @@ function defaults() {
     password: '',
     portOffset: 0,
     vpn: { enabled: false, provider: 'mullvad', privateKey: '', addresses: '', countries: 'Sweden' },
-    indexers: { public: true, private: [] },   // öppna sökkällor + privata med användarens uppgifter
+    indexers: { public: true, private: [] },   // public indexers + private ones with the user's details
     hwaccel: { dri: false, renderGid: null },
     rularrImage: 'ghcr.io/linusnyren/rularr:latest',
   };
 }
 
-// Windows-sökvägar (C:\Users\…) skrivs med snedstreck framåt – det förstår Docker Desktop
+// Windows paths (C:\Users\…) are written with forward slashes – Docker Desktop understands that
 const isWinPath = p => /^[A-Za-z]:[\\/]/.test(String(p || ''));
 const normPath = p => (isWinPath(p) ? String(p).replace(/\\/g, '/').replace(/\/+$/, '') : String(p || '').replace(/\/+$/, '') || '/');
 const isAbs = p => String(p || '').startsWith('/') || isWinPath(p);
@@ -52,8 +52,8 @@ function validate(a) {
   return errors;
 }
 
-// Radarr/Sonarr (.NET) kan inte logga in i qBittorrent med lösenord som innehåller å/ä/ö m.m.
-// Då får qBittorrent ett eget slumpat lösenord som resten av stacken använder.
+// Radarr/Sonarr (.NET) can't sign in to qBittorrent with a password containing å/ä/ö etc.
+// Then qBittorrent gets its own random password that the rest of the stack uses.
 function qbitPassword(a) {
   if (a.qbitPassword) return a.qbitPassword;
   if (/^[\x21-\x7e]+$/.test(a.password)) return a.password;
@@ -65,11 +65,11 @@ function generate(a) {
   a.qbitPassword = qbitPassword(a);
   a.mediaDir = normPath(a.mediaDir);
   if (a.hostDir) a.hostDir = normPath(a.hostDir);
-  // installationsmappen: relativt (./) när installationsprogrammet ser den på samma sökväg som datorn (Linux/macOS),
-  // annars via RULARR_HOME (Windows: C:/Users/…/rularr) så att compose-filen fungerar både därifrån och från installern
+  // install folder: relative (./) when the installer sees it at the same path as the computer (Linux/macOS),
+  // otherwise via RULARR_HOME (Windows: C:/Users/…/rularr) so the compose file works both there and from the installer
   const home = a.hostDir && a.hostDir !== a.installDir ? '${RULARR_HOME}' : '.';
-  // Windows/Docker Desktop: tjänsternas inställningar (SQLite-databaser) i Docker-volymer. Över Windows-
-  // diskar (C:\, D:\) fungerar inte SQLites fillåsning – det ger "database is locked" och trasiga databaser.
+  // Windows/Docker Desktop: the services' settings (SQLite databases) in Docker volumes. On Windows
+  // drives (C:\, D:\) SQLite's file locking doesn't work – that gives "database is locked" and corrupted databases.
   const vol = !!a.configVolumes;
   const cfg = (id, target) => vol ? `      - ${id}-config:${target}` : `      - ${home}/config/${id}:${target}`;
   const volumes = [];
@@ -84,11 +84,11 @@ function generate(a) {
     L.push(`  ${id}:`, `    image: ${image}`, '    restart: unless-stopped', '    environment:', '      PUID: ${PUID}', '      PGID: ${PGID}', '      TZ: ${TZ}', '      UMASK: "002"', ...extra);
   };
 
-  L.push('# Skapad av Rularr-installationen. Ändra gärna – kör sedan `docker compose up -d`.', 'name: ' + a.project, 'services:');
+  L.push('# Created by the Rularr installer. Feel free to change it – then run `docker compose up -d`.', 'name: ' + a.project, 'services:');
 
-  // Jellyfin (officiell image, körs som din användare)
+  // Jellyfin (official image, runs as your user)
   L.push('  jellyfin:', '    image: jellyfin/jellyfin:latest', '    restart: unless-stopped');
-  if (!vol) L.push('    user: "${PUID}:${PGID}"');   // i volymer kör Jellyfin som standardanvändaren (äger volymen)
+  if (!vol) L.push('    user: "${PUID}:${PGID}"');   // with volumes Jellyfin runs as the image's default user (who owns the volume)
   if (a.hwaccel.dri) L.push('    devices:', '      - /dev/dri:/dev/dri', ...(a.hwaccel.renderGid != null ? ['    group_add:', `      - "${a.hwaccel.renderGid}"`] : []));
   L.push('    environment:', '      TZ: ${TZ}', '    ports:', `      - "${P('jellyfin')}:8096"`, '    volumes:', cfg('jellyfin', '/config'), vol ? '      - jellyfin-cache:/cache' : '      - '+home+'/cache/jellyfin:/cache', '      - ${MEDIA_DIR}/media:/data/media');
   useVol('jellyfin'); if (vol) volumes.push('jellyfin-cache');
@@ -105,8 +105,8 @@ function generate(a) {
     useVol(id);
   }
   if (on('prowlarr')) { lsio('prowlarr', 'lscr.io/linuxserver/prowlarr:latest'); L.push('    ports:', `      - "${P('prowlarr')}:9696"`, '    volumes:', cfg('prowlarr', '/config')); useVol('prowlarr'); }
-  // fast värdnamn: Bazarr läser annars container-id:t som värdnamn, och ett id som 297e83520417 tolkas som
-  // ett tal (oändligt) – då vägrar Bazarr spara inställningar
+  // fixed hostname: otherwise Bazarr uses the container id as hostname, and an id like 297e83520417 is read as
+  // a number (infinity) – then Bazarr refuses to save its settings
   if (on('bazarr')) { lsio('bazarr', 'lscr.io/linuxserver/bazarr:latest'); L.push('    hostname: bazarr','    ports:', `      - "${P('bazarr')}:6767"`, '    volumes:', cfg('bazarr', '/config'), '      - ${MEDIA_DIR}:/data'); useVol('bazarr'); }
   if (vpn) {
     L.push('  gluetun:', '    image: qmcgaw/gluetun:latest', '    restart: unless-stopped', '    cap_add: [NET_ADMIN]', '    devices:', '      - /dev/net/tun:/dev/net/tun',
@@ -123,21 +123,21 @@ function generate(a) {
   }
   if (on('flaresolverr')) L.push('  flaresolverr:', '    image: ghcr.io/flaresolverr/flaresolverr:latest', '    restart: unless-stopped', '    environment:', '      TZ: ${TZ}', '      LOG_LEVEL: info');
 
-  // Rularr – hittar API-nycklarna själv i ./config (monteras läsbart)
+  // Rularr – finds the API keys itself in ./config (mounted read-only)
   L.push('  rularr:', `    image: ${a.rularrImage}`, '    restart: unless-stopped', '    environment:', '      TZ: ${TZ}', '      JELLYFIN_URL: http://jellyfin:8096');
   if (on('seerr')) L.push('      SEERR_URL: http://seerr:5055');
   if (on('qbittorrent')) L.push(`      QBIT_URL: http://${qbHost}:8080`, '      QBIT_USER: ${ADMIN_USER}', '      QBIT_PASS: ${QBIT_PASSWORD}');
   for (const id of ['radarr', 'sonarr', 'prowlarr', 'bazarr']) if (on(id)) L.push(`      ${id.toUpperCase()}_URL: http://${id}:${SERVICES[id].port}`);
   L.push('    ports:', `      - "${P('rularr')}:8585"`, '    volumes:', '      - '+home+'/config/rularr:/data');
-  // Rularr läser API-nycklarna ur tjänsternas inställningar
+  // Rularr reads the API keys from the services' settings
   if (vol) for (const v of volumes.filter(v => v.endsWith('-config'))) L.push(`      - ${v}:/arr-config/${v.replace(/-config$/, '')}:ro`);
   else L.push('      - '+home+'/config:/arr-config:ro');
   const deps = ['jellyfin', 'seerr', 'radarr', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent'].filter(on);
   L.push(`    depends_on: [${deps.join(', ')}]`);
-  if (volumes.length) L.push('', '# tjänsternas inställningar (säkerhetskopiera med t.ex. `docker run --rm -v <volym>:/v -v .:/b alpine tar czf /b/<volym>.tgz -C /v .`)', 'volumes:', ...volumes.map(v => `  ${v}:`));
+  if (volumes.length) L.push('', '# the services\' settings (back up with e.g. `docker run --rm -v <volume>:/v -v .:/b alpine tar czf /b/<volume>.tgz -C /v .`)', 'volumes:', ...volumes.map(v => `  ${v}:`));
 
   const env = [
-    '# Rularr-stacken. Den här filen innehåller lösenord – dela den inte.',
+    '# The Rularr stack. This file contains passwords – do not share it.',
     `PUID=${a.puid}`, `PGID=${a.pgid}`, `TZ=${a.timezone}`, `MEDIA_DIR=${a.mediaDir}`, ...(home !== '.' ? [`RULARR_HOME=${a.hostDir}`] : []),
     `ADMIN_USER=${a.username}`, `ADMIN_PASSWORD=${a.password}`, `QBIT_PASSWORD=${a.qbitPassword}`,
     ...(vpn ? [`WIREGUARD_PRIVATE_KEY=${a.vpn.privateKey}`] : []),

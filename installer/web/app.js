@@ -2,8 +2,8 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let D, step = 0;
-let IDX = [];                 // privata sökkällor från Prowlarrs definitioner (indexers.json)
-const privIdx = [];           // [{ name, fields: { namn: värde } }]
+let IDX = [];                 // private indexers from Prowlarr's definitions (indexers.json)
+const privIdx = [];           // [{ name, fields: { name: value } }]
 const LAST = 5, REVIEW = 4, INDEXERS = 3;
 
 async function init() {
@@ -86,7 +86,7 @@ $('#next').addEventListener('click', async () => {
   const err = check(step);
   if (err) return alert(err);
   const prowlarrOn = () => { const i = document.querySelector('[data-svc="prowlarr"]'); return !i || i.checked; };
-  if (step === INDEXERS - 1 && !prowlarrOn()) return show(REVIEW);   // inga sökkällor utan Prowlarr
+  if (step === INDEXERS - 1 && !prowlarrOn()) return show(REVIEW);   // no indexers without Prowlarr
   if (step < REVIEW) return show(step + 1);
   const r = await fetch('/api/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answers()) });
   if (!r.ok) { const j = await r.json(); $('#errors').innerHTML = (j.errors || [j.error]).map(e => `<div>✗ ${esc(e)}</div>`).join(''); return; }
@@ -97,7 +97,7 @@ $('#back').addEventListener('click', () => {
   show(step === REVIEW && i && !i.checked ? INDEXERS - 1 : step - 1);
 });
 
-// ---- privata sökkällor
+// ---- private indexers
 function renderPriv() {
   $('#idxPrivate').innerHTML = privIdx.map((p, i) => {
     const def = IDX.find(d => d.name === p.name) || { fields: [] };

@@ -1,5 +1,5 @@
 'use strict';
-/* Rularr – administration (bara för Jellyfin-administratörer). Använder hjälpare från app.js. */
+/* Rularr – administration (Jellyfin administrators only). Uses helpers from app.js. */
 
 const ADM = { tab: 'overview', cfg: null };
 const svc = (id, path, opts = {}) => api(`/api/admin/svc/${id}${path}`, opts);
@@ -9,10 +9,10 @@ async function svcForm(id, path, form) {
 }
 const humanize = k => String(k).replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
 
-// ---------------------------------------------------------------- allmänt formulär för JSON-inställningar
-// Bygger fält automatiskt (av/på, tal, text, listor, nästlade objekt). `featured` visas först med
-// svenska etiketter; resten ligger under "Alla inställningar" med sökfält. `readonly` skyddar fält
-// som kan låsa ute Rularr (portar, inloggning, sökvägar).
+// ---------------------------------------------------------------- generic form for JSON settings
+// Builds fields automatically (on/off, numbers, text, lists, nested objects). `featured` are shown first with
+// friendly labels; the rest is under "All settings" with a search field. `readonly` protects fields
+// that could lock Rularr out (ports, authentication, paths).
 function jsonForm(obj, { featured = {}, readonly = null, hide = ['id'] } = {}) {
   const ro = k => (readonly instanceof RegExp ? readonly.test(k) : false);
   const root = document.createElement('div');
@@ -78,7 +78,7 @@ function jsonForm(obj, { featured = {}, readonly = null, hide = ['id'] } = {}) {
   }
   return {
     el: root,
-    // hela objektet med ändringarna, och bara de ändrade fälten
+    // the whole object with the changes, and only the changed fields
     read() {
       const out = JSON.parse(JSON.stringify(obj));
       const changed = {};
@@ -92,7 +92,7 @@ function jsonForm(obj, { featured = {}, readonly = null, hide = ['id'] } = {}) {
   };
 }
 
-// En inställningsresurs: hämta → formulär → spara
+// A settings resource: load → form → save
 async function resourceCard(container, { title, desc, load, save, featured, readonly, hide }) {
   const card = document.createElement('section');
   card.className = 'adm-card';
@@ -208,7 +208,7 @@ const ADMIN_VIEWS = {
       </div>`;
     }).join('');
     grid.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) showAdminTab(g.dataset.goto); });
-    // undertextförberedelse
+    // subtitle preparation
     const sp = await api('/api/admin/subprep').catch(() => null);
     if (sp && sp.total) {
       const pct = Math.round(sp.done / sp.total * 100);
@@ -257,7 +257,7 @@ const ADMIN_VIEWS = {
         catch (e) { m.textContent = 'Fel: ' + e.message; }
       });
     }
-    // Rularrs egna inställningar
+    // Rularr's own settings
     const g = document.createElement('section');
     g.className = 'adm-card';
     g.innerHTML = `<div class="adm-card-head"><h3>Rularr</h3></div><div class="fld-group">${Object.entries(cfg.general).map(([k, v]) => v.type === 'bool'
@@ -384,7 +384,7 @@ const ADMIN_VIEWS = {
     await resourceCard(c, {
       title: 'Allmänt', desc: 'Namn, inloggning och vad som visas',
       load: () => svc('seerr', '/settings/main'),
-      save: ({ apiKey, ...o }) => svc('seerr', '/settings/main', { method: 'POST', body: o }), // apiKey är skrivskyddad i Seerr
+      save: ({ apiKey, ...o }) => svc('seerr', '/settings/main', { method: 'POST', body: o }), // apiKey is read-only in Seerr
       featured: { applicationTitle: 'Namn', hideAvailable: 'Dölj sådant som redan finns', hideRequested: 'Dölj sådant som redan beställts', partialRequestsEnabled: 'Tillåt beställning av enskilda säsonger', discoverRegion: 'Region för upptäck (t.ex. SE)', locale: 'Språk' },
       readonly: /^apiKey$/,
     });
@@ -530,7 +530,7 @@ async function arrView(c, id) {
   }
 }
 
-// Beställningar som väntar på godkännande (Seerr-fliken och startsidan)
+// Requests waiting for approval (Seerr tab and home page)
 async function pendingRequests(c) {
   const card = document.createElement('section');
   card.className = 'adm-card';
@@ -555,8 +555,8 @@ async function handleRequestDecision(e, onEmpty) {
   } catch (err) { toast(err.message, true); b.disabled = false; }
 }
 
-// ---------------- Prowlarr: lägg till sökkällor ----------------
-// Samma urval av öppna sökkällor som installationen använder
+// ---------------- Prowlarr: add indexers ----------------
+// Same selection of public indexers as the installer uses
 const PUBLIC_INDEXERS = ['The Pirate Bay', 'YTS', 'EZTV', '1337x', 'LimeTorrents', 'TorrentDownload', 'Torrent Downloads', 'kickasstorrents.to', 'Uindex', 'TorrentProject2', 'Nyaa.si', 'Internet Archive'];
 const IDX_SKIP = /^(definitionFile|baseUrl|baseSettings\.|torrentBaseSettings\.|apiPath|vipExpiration)/;
 function addIndexerCard(c, existing) {

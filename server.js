@@ -1,4 +1,4 @@
-// Rularr — one place to rule them all: Jellyfin, Seerr, qBittorrent och arr-stacken på en sida.
+// Rularr — one place to rule them all: Jellyfin, Seerr, qBittorrent and the *arr stack on one page.
 // Inga beroenden: Node 22 (fetch, streams).
 'use strict';
 const http = require('node:http');
@@ -24,7 +24,7 @@ const CFG = {
 };
 const config = createConfig({ dataDir: CFG.dataDir });
 
-// hemnätsadress: inställd, annars första vanliga IPv4-adressen på maskinen
+// home network address: configured, otherwise the machine's first regular IPv4 address
 function lanIp() {
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) {
@@ -33,7 +33,7 @@ function lanIp() {
   }
   return '127.0.0.1';
 }
-// Överför gällande inställningar till CFG (läses vid varje anrop, så ändringar slår igenom direkt)
+// Copy the effective settings into CFG (read on every request, so changes apply immediately)
 function applyConfig() {
   const e = config.effective();
   const s = e.services;
@@ -51,19 +51,19 @@ function applyConfig() {
     setupDone: e.setupDone,
   });
   try { CFG.castIface = process.env.CAST_IFACE || new URL(CFG.publicUrl).hostname; } catch {}
-  try { qbSid = null; } catch { /* definieras längre ner vid första körningen */ }
+  try { qbSid = null; } catch { /* defined further down on the first run */ }
 }
 applyConfig();
 { const save = config.save; config.save = p => { const r = save(p); applyConfig(); return r; }; }
 const VERSION = '2.0.0';
 const createCast = require('./cast');
 
-// ---------- sessioner (sparas på disk så omstart inte loggar ut) ----------
+// ---------- sessions (stored on disk so a restart doesn't sign anyone out) ----------
 const SESS_FILE = path.join(CFG.dataDir, 'sessions.json');
 let sessions = new Map();
 try {
   sessions = new Map(Object.entries(JSON.parse(fs.readFileSync(SESS_FILE, 'utf8'))));
-} catch { /* första start */ }
+} catch { /* first start */ }
 let saveTimer = null;
 function saveSessions() {
   clearTimeout(saveTimer);
@@ -71,7 +71,7 @@ function saveSessions() {
     try {
       fs.mkdirSync(CFG.dataDir, { recursive: true });
       fs.writeFileSync(SESS_FILE, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 });
-    } catch (e) { console.error('Kunde inte spara sessioner:', e.message); }
+    } catch (e) { console.error('Could not save sessions:', e.message); }
   }, 500);
 }
 
@@ -94,7 +94,7 @@ function jfAuthHeader(s) {
   return 'MediaBrowser ' + parts.join(', ');
 }
 
-// ---------- hjälpare ----------
+// ---------- helpers ----------
 function send(res, status, body, headers = {}) {
   const isObj = body !== null && typeof body === 'object' && !Buffer.isBuffer(body);
   const data = isObj ? JSON.stringify(body) : body ?? '';
@@ -123,7 +123,7 @@ async function readJson(req) {
 
 const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified', 'expires', 'content-disposition'];
 
-// Strömmar ett svar från upstream till klienten (stöder Range för video).
+// Streams a response from upstream to the client (supports Range for video).
 async function pipeUpstream(req, res, url, init) {
   const ac = new AbortController();
   res.on('close', () => ac.abort());
@@ -146,14 +146,14 @@ async function pipeUpstream(req, res, url, init) {
   Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
 }
 
-// ---------- Jellyfin-proxy (/jf/*) — använder användarens egen token ----------
+// ---------- Jellyfin proxy (/jf/*) — uses the user's own token ----------
 const DLNA_FEATURES = {
   seek: 'DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000',
   stream: 'DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01100000000000000000000000000000',
 };
-// Felsökning: logga video-/undertexthämtningar (kort form)
-const STREAM_LOG = true; // styrs av CFG.streamLog (Inställningar → Rularr)
-// Playback log lines ([ström] requests, [spelare] client events) are also written to /data/logs/playback.log
+// Diagnostics: log video/subtitle requests (short form)
+const STREAM_LOG = true; // controlled by CFG.streamLog (Settings → Rularr)
+// Playback log lines ([stream] requests, [player] client events) are also written to /data/logs/playback.log
 // (rotated at 5 MB) so they survive restarts – that's where to look when something didn't play.
 const PLAYLOG = path.join(CFG.dataDir, 'logs', 'playback.log');
 try { fs.mkdirSync(path.dirname(PLAYLOG), { recursive: true }); } catch {}
@@ -169,11 +169,11 @@ function logStream(req, s, subpath, status, ms, bytes) {
   const p = subpath.split('?')[0].replace(/^\/videos\/[0-9a-f-]+\//i, '').replace(/[0-9a-f]{32}\//i, '');
   if (!/m3u8|\.mp4|\.vtt|\.ts|stream/i.test(p)) return;
   const rawUa = req.headers['user-agent'] || '';
-  // Apple TV / iPhone känns igen; okända mottagare (t.ex. Samsungs AirPlay) loggas med sin egen identitet
+  // Apple TV / iPhone are recognised; unknown receivers (e.g. Samsung's AirPlay) are logged with their own identity
   const ua = /AppleTV|Apple TV/i.test(rawUa) ? 'AppleTV'
     : /iPhone|iPad|Macintosh/i.test(rawUa) ? 'Safari'
-    : `ANNAN(${rawUa.slice(0, 60)}) ${req.socket.remoteAddress}`;
-  playlog(`[ström] ${s ? s.name : '?'} ${ua} ${req.method} ${p} ${req.headers.range ? '(' + req.headers.range + ') ' : ''}→ ${status} ${bytes != null ? Math.round(bytes / 1024) + 'kB ' : ''}${ms}ms`);
+    : `OTHER(${rawUa.slice(0, 60)}) ${req.socket.remoteAddress}`;
+  playlog(`[stream] ${s ? s.name : '?'} ${ua} ${req.method} ${p} ${req.headers.range ? '(' + req.headers.range + ') ' : ''}→ ${status} ${bytes != null ? Math.round(bytes / 1024) + 'kB ' : ''}${ms}ms`);
 }
 
 async function jellyfinProxy(req, res, s, subpath) {
@@ -190,17 +190,17 @@ async function jellyfinProxy(req, res, s, subpath) {
     res.setHeader('contentFeatures.dlna.org', DLNA_FEATURES[dlna]);
   }
   const url = CFG.jellyfin + subpath;
-  // HLS-undertexter: Jellyfin märker WebVTT-segmenten med MPEGTS:900000 (10 s, gäller dess gamla TS-format),
-  // men fMP4-videon börjar på 0 (-copyts -start_at_zero). Safari följer märkningen → texten kom 10 s för sent.
+  // HLS subtitles: Jellyfin tags the WebVTT segments with MPEGTS:900000 (10 s, meant for its old TS format),
+  // but the fMP4 video starts at 0 (-copyts -start_at_zero). Safari follows the tag → the text came 10 s late.
   if (req.method === 'GET' && /\/subtitles\/\d+\/stream\.vtt$/i.test(subpath.split('?')[0])) {
     const r = await fetch(url, { headers: { Authorization: jfAuthHeader(s), 'Accept-Encoding': 'identity' } });
     const body = (await r.text()).replace(/X-TIMESTAMP-MAP=MPEGTS:\d+,LOCAL:([0-9:.]+)/, 'X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:$1');
     logStream(req, s, subpath, r.status, Date.now() - t0, body.length);
     return send(res, r.status, body, { 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'no-cache' });
   }
-  // HLS-huvudspellista: Jellyfin lägger (med tonmappning på) till SDR-varianter som kodas om från 4K.
-  // Safari/Apple TV byter gärna till dem → den kopierade strömmen dödas och allt fastnar.
-  // Apple-enheter tonmappar HDR själva, så vi behåller bara första varianten (originalet).
+  // HLS master playlist: with tone mapping on, Jellyfin adds SDR variants transcoded from 4K.
+  // Safari/Apple TV like to switch to them → the copied stream is killed and everything stalls.
+  // Apple devices tone-map HDR themselves, so we keep only the first variant (the original).
   if (req.method === 'GET' && /\/master\.m3u8$/i.test(subpath.split('?')[0])) {
     const r = await fetch(url, { headers: { Authorization: jfAuthHeader(s), 'Accept-Encoding': 'identity' } });
     let text = await r.text();
@@ -210,7 +210,7 @@ async function jellyfinProxy(req, res, s, subpath) {
       for (let i = 0; i < lines.length; i++) {
         if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
           if (kept++ === 0) out.push(lines[i], lines[i + 1]);
-          i++; // hoppa över variantens adress
+          i++; // skip the variant's address
         } else if (lines[i].startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES')) {
           if (appleTv) {
             // AirPlay: the Apple TV fetches this playlist itself and only shows HLS subtitles. Mark the chosen one
@@ -224,7 +224,7 @@ async function jellyfinProxy(req, res, s, subpath) {
         } else out.push(lines[i]);
       }
       text = out.join('\n');
-      if (kept > 1) logStream(req, s, subpath + ` (${kept - 1} SDR-varianter borttagna)`, r.status, Date.now() - t0, text.length);
+      if (kept > 1) logStream(req, s, subpath + ` (${kept - 1} SDR variants removed)`, r.status, Date.now() - t0, text.length);
       else logStream(req, s, subpath, r.status, Date.now() - t0, text.length);
     }
     return send(res, r.status, text, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache' });
@@ -240,7 +240,7 @@ async function jellyfinProxy(req, res, s, subpath) {
   if (!['GET', 'HEAD'].includes(req.method)) body = await readBody(req, 5e6);
   let done = false;
   res.on('finish', () => { done = true; logStream(req, s, subpath, res.statusCode, Date.now() - t0, Number(res.getHeader('content-length')) || null); });
-  res.on('close', () => { if (!done) logStream(req, s, subpath, 'AVBRUTEN', Date.now() - t0, null); });
+  res.on('close', () => { if (!done) logStream(req, s, subpath, 'ABORTED', Date.now() - t0, null); });
   return pipeUpstream(req, res, url, { method: req.method, headers, body });
 }
 
@@ -267,7 +267,7 @@ async function ensureSeerrUser(s) {
   if (s.seerrUserId) return s.seerrUserId;
   let id = await findSeerrUser(s.userId);
   if (!id) {
-    // Importera Jellyfin-användaren till Seerr (samma som när de loggar in i Seerr första gången)
+    // Import the Jellyfin user into Seerr (same as when they sign in to Seerr the first time)
     await seerrFetch('/user/import-from-jellyfin', { method: 'POST', body: { jellyfinUserIds: [s.userId] } });
     id = await findSeerrUser(s.userId);
   }
@@ -277,9 +277,9 @@ async function ensureSeerrUser(s) {
   return id;
 }
 
-// Små cache för titlar i beställningslistan
+// Small cache for titles in the request list
 const titleCache = new Map();
-// användarens språk (sätts av webbappen i kakan rularr_lang) – Seerr ger titlar och beskrivningar på det
+// the user's language (set by the web app in the rularr_lang cookie) – Seerr returns titles and descriptions in it
 function reqLang(req) { const m = /(?:^|;\s*)rularr_lang=(sv|en)/.exec(req.headers.cookie || ''); return m ? m[1] : 'sv'; }
 
 async function mediaTitle(type, tmdbId, lang = 'sv') {
@@ -298,7 +298,7 @@ async function mediaTitle(type, tmdbId, lang = 'sv') {
 }
 
 function seerrQuery(params) {
-  // Seerr är petig med kodning (t.ex. "!" och "'") — koda allt strikt.
+  // Seerr is picky about encoding (e.g. "!" and "'") — encode everything strictly.
   return Object.entries(params)
     .filter(([, v]) => v !== undefined && v !== null && v !== '')
     .map(([k, v]) => k + '=' + encodeURIComponent(String(v)).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()))
@@ -333,7 +333,7 @@ async function seerrApi(req, res, s, sub, url) {
     return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}/${m[3]}?` + seerrQuery({ page: 1, language: lang }), { userId: asUser }));
   }
   if (req.method === 'GET' && (m = sub.match(/^\/person\/(\d+)$/))) {
-    // biografin finns sällan på svenska – ta den engelska då
+    // the biography is rarely in Swedish – take the English one then
     const [sv, en] = await Promise.all([seerrFetch(`/person/${m[1]}?language=${lang}`, { userId: asUser }), seerrFetch(`/person/${m[1]}?language=en`, { userId: asUser }).catch(() => ({}))]);
     return send(res, 200, { ...sv, biography: sv.biography || en.biography || '', biographyLang: sv.biography ? 'sv' : 'en' });
   }
@@ -349,7 +349,7 @@ async function seerrApi(req, res, s, sub, url) {
       try { info = await mediaTitle(r.type, r.media.tmdbId, lang); } catch { /* titel saknas */ }
       return {
         id: r.id,
-        status: r.status, // 1 väntar på godkännande, 2 godkänd, 3 nekad, 4 misslyckad, 5 klar
+        status: r.status, // 1 waiting for approval, 2 approved, 3 declined, 4 failed, 5 done
         type: r.type,
         createdAt: r.createdAt,
         requestedBy: r.requestedBy && (r.requestedBy.displayName || r.requestedBy.jellyfinUsername),
@@ -465,14 +465,14 @@ async function login(req, res) {
     isAdmin: !!(d.User.Policy && d.User.Policy.IsAdministrator),
     serverId: d.ServerId, deviceId, created: Date.now(), seerrUserId: null,
   };
-  try { s.seerrUserId = await findSeerrUser(s.userId); } catch { /* Seerr nere — försök senare */ }
+  try { s.seerrUserId = await findSeerrUser(s.userId); } catch { /* Seerr down — try later */ }
   if (s.isAdmin && !CFG.jellyfinKey) {
     try {
       await fetch(CFG.jellyfin + '/Auth/Keys?app=Rularr', { method: 'POST', headers: { Authorization: jfAuthHeader(s) } });
       const keys = await (await fetch(CFG.jellyfin + '/Auth/Keys', { headers: { Authorization: jfAuthHeader(s) } })).json();
       const k = (keys.Items || []).filter(x => x.AppName === 'Rularr').pop();
-      if (k) { config.save({ services: { jellyfin: { apiKey: k.AccessToken } }, setupDone: true }); console.log('Jellyfin-API-nyckel skapad för Rularr'); }
-    } catch (e) { console.log('kunde inte skapa Jellyfin-API-nyckel:', e.message); }
+      if (k) { config.save({ services: { jellyfin: { apiKey: k.AccessToken } }, setupDone: true }); console.log('Jellyfin API key created for Rularr'); }
+    } catch (e) { console.log('could not create a Jellyfin API key:', e.message); }
   }
   const sid = crypto.randomBytes(24).toString('hex');
   sessions.set(sid, s);
@@ -485,7 +485,7 @@ async function login(req, res) {
 function publicUser(s) {
   return {
     name: s.name, userId: s.userId, isAdmin: s.isAdmin, deviceId: s.deviceId, hasSeerr: !!s.seerrUserId, streamToken: s.token,
-    // vilka delar som är påslagna – sidan döljer det som inte finns
+    // which parts are enabled – the page hides what isn't there
     features: { seerr: !!(CFG.seerr && CFG.seerrKey), downloads: !!CFG.qbit, activity: !!CFG.jellyfinKey, tvCast: true },
     defaultQuality: CFG.defaultQuality,
   };
@@ -523,7 +523,7 @@ function serveStatic(req, res, pathname) {
   });
 }
 
-// ---------- aktivitet: vad tittar andra på ----------
+// ---------- activity: what others are watching ----------
 const ITEM_KEYS = ['Id', 'Name', 'Type', 'SeriesName', 'SeriesId', 'ParentIndexNumber', 'IndexNumber', 'ProductionYear', 'ImageTags', 'SeriesPrimaryImageTag', 'ParentThumbItemId', 'ParentThumbImageTag', 'BackdropImageTags', 'ParentBackdropItemId', 'ParentBackdropImageTags', 'RunTimeTicks'];
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 async function jfAdmin(p) {
@@ -544,7 +544,7 @@ async function recentlyWatched() {
     for (const it of d.Items) {
       const ud = it.UserData || {};
       if (!ud.LastPlayedDate) continue;
-      const key = it.SeriesId || it.Id; // en rad per serie och person
+      const key = it.SeriesId || it.Id; // one row per series and person
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({
@@ -596,13 +596,13 @@ async function castApi(req, res, s, sub, url) {
 
 // ---------- router ----------
 const server = http.createServer(async (req, res) => {
-  if (req.mhHandled) return; // redan omdirigerad till https
+  if (req.mhHandled) return; // already redirected to https
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   try {
     if (p === '/api/health') return send(res, 200, { ok: true });
     if (p === '/api/showcase' || p.startsWith('/api/showcase/img/')) return await showcase.handle(req, res, p);
-    // första start: fråga bara efter Jellyfins adress, resten ställs in i webbgränssnittet
+    // first start: only ask for Jellyfin's address, the rest is set up in the web interface
     if (p === '/api/setup' && req.method === 'GET') {
       let reachable = false, serverName = '';
       try { const r = await fetch(CFG.jellyfin + '/System/Info/Public', { signal: AbortSignal.timeout(4000) }); const j = await r.json(); reachable = !!j.Id; serverName = j.ServerName || ''; } catch {}
@@ -626,8 +626,8 @@ const server = http.createServer(async (req, res) => {
 
     if (p.startsWith('/api/') || p.startsWith('/jf/')) {
       let s = getSession(req);
-      // AirPlay/Chromecast-mottagare hämtar strömmen själva utan cookie, men URL:en
-      // innehåller användarens Jellyfin-token (som Jellyfin själv) — godkänn den för videovägar.
+      // AirPlay/Chromecast receivers fetch the stream themselves without a cookie, but the URL
+      // contains the user's Jellyfin token (like Jellyfin itself) — accept it for video paths.
       if (!s && /^\/jf\/videos\//i.test(p)) {
         const t = url.searchParams.get('ApiKey') || url.searchParams.get('api_key') || url.searchParams.get('apiKey');
         if (t) for (const v of sessions.values()) if (v.token === t) { s = v; break; }
@@ -636,7 +636,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/me') return send(res, 200, publicUser(s));
       if (p === '/api/clientlog' && req.method === 'POST') {
         const b = await readJson(req);
-        for (const e of (b.events || []).slice(0, 200)) playlog(`[spelare] ${s.name} ${String(e).slice(0, 400)}`);
+        for (const e of (b.events || []).slice(0, 200)) playlog(`[player] ${s.name} ${String(e).slice(0, 400)}`);
         return send(res, 200, { ok: true });
       }
       if (p.startsWith('/jf/')) return await jellyfinProxy(req, res, s, req.url.slice(3));
@@ -657,11 +657,11 @@ const server = http.createServer(async (req, res) => {
     else res.destroy();
   }
 });
-server.requestTimeout = 0; // långa videoströmmar
+server.requestTimeout = 0; // long video streams
 
-// ---------- http och https på samma port ----------
-// Samma port för http (hemnätet) och https (utifrån, om ett certifikat finns i /data/certs/rularr).
-// Första byten avgör: 0x16 = TLS-handskakning → https, annars vanlig http.
+// ---------- http and https on the same port ----------
+// The same port for http (home network) and https (from outside, if there's a certificate in /data/certs/rularr).
+// The first byte decides: 0x16 = TLS handshake → https, otherwise plain http.
 const CERT_DIR = process.env.CERT_DIR || path.join(CFG.dataDir, 'certs', 'rularr');
 let httpsServer = null, certStamp = '';
 function loadCert() {
@@ -676,14 +676,14 @@ function loadCert() {
       httpsServer.requestTimeout = 0;
     }
     certStamp = stamp;
-    console.log('https: certifikat laddat');
+    console.log('https: certificate loaded');
   } catch (e) {
-    if (!httpsServer) console.log('https: inget certifikat än (' + e.code + ')');
+    if (!httpsServer) console.log('https: no certificate yet (' + e.code + ')');
   }
 }
 loadCert();
-setInterval(loadCert, 60e3); // billig kontroll; laddar bara om när filen ändrats
-// vanlig http mot det publika namnet → skicka till https
+setInterval(loadCert, 60e3); // cheap check; only reloads when the file changed
+// plain http to the public name → send to https
 server.prependListener('request', (req, res) => {
   const host = (req.headers.host || '').split(':')[0].toLowerCase();
   if (!req.socket.encrypted && CFG.publicHost && host === CFG.publicHost && httpsServer) {
@@ -700,5 +700,5 @@ net.createServer(socket => {
     (buf[0] === 0x16 && httpsServer ? httpsServer : server).emit('connection', socket);
     process.nextTick(() => socket.resume());
   });
-}).listen(CFG.port, () => console.log(`Rularr lyssnar på :${CFG.port} (http + https)`));
+}).listen(CFG.port, () => console.log(`Rularr listening on :${CFG.port} (http + https)`));
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { server.close(); process.exit(0); });

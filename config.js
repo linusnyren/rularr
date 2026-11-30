@@ -1,11 +1,11 @@
-// Rularr – inställningar.
-// Ordning (högst först): /data/config.json (ändras i webbgränssnittet) → miljövariabler →
-// automatiskt upptäckt (om arr-tjänsternas konfigmappar är monterade i /arr-config) → standardvärden.
+// Rularr – settings.
+// Order (highest first): /data/config.json (changed in the web interface) → environment variables →
+// auto-discovered (if the *arr services' config folders are mounted at /arr-config) → defaults.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Tjänster Rularr kan prata med. `fields` beskriver vad som går att ställa in.
+// Services Rularr can talk to. `fields` describes what can be configured.
 const SERVICES = {
   jellyfin: { name: 'Jellyfin', required: true, fields: { url: 'JELLYFIN_URL', apiKey: 'JELLYFIN_API_KEY' }, defaults: { url: 'http://jellyfin:8096' } },
   seerr: { name: 'Seerr', fields: { url: 'SEERR_URL', apiKey: 'SEERR_API_KEY' }, defaults: { url: 'http://seerr:5055' } },
@@ -17,7 +17,7 @@ const SERVICES = {
   homeassistant: { name: 'Home Assistant', fields: { url: 'HA_URL', token: 'HA_TOKEN' }, defaults: { url: '' } },
 };
 const SECRET = new Set(['apiKey', 'password', 'token']);
-// allmänna inställningar för Rularr själv
+// general settings for Rularr itself
 const GENERAL = {
   lanUrl: { env: 'PUBLIC_URL', def: '', label: 'Rularrs adress i hemnätet (för casting till tv)' },
   publicHost: { env: 'PUBLIC_HOST', def: '', label: 'Publikt domännamn (för https och omdirigering)' },
@@ -30,9 +30,9 @@ const GENERAL = {
 module.exports = function createConfig({ dataDir, arrConfigDir = process.env.ARR_CONFIG_DIR || '/arr-config' }) {
   const FILE = path.join(dataDir, 'config.json');
   let stored = {};
-  try { stored = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { /* första start */ }
+  try { stored = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { /* first start */ }
 
-  // ---- automatisk upptäckt från monterade konfigmappar (valfritt) ----
+  // ---- auto-discovery from mounted config folders (optional) ----
   function discover() {
     const out = {};
     const read = f => { try { return fs.readFileSync(path.join(arrConfigDir, f), 'utf8'); } catch { return null; } };
@@ -68,7 +68,7 @@ module.exports = function createConfig({ dataDir, arrConfigDir = process.env.ARR
         const v = stored.services?.[id]?.[field] ?? envVal(envName) ?? discovered[id]?.[field] ?? def.defaults[field] ?? '';
         svc[id][field] = typeof v === 'string' ? (field === 'url' ? v.replace(/\/+$/, '') : v) : v;
       }
-      // påslagen om den uttryckligen slagits på, annars när det finns nyckel/inloggning
+      // on if explicitly switched on, otherwise when there's a key/credentials
       svc[id].enabled = stored.services?.[id]?.enabled ?? (id === 'jellyfin' || !!(svc[id].apiKey || svc[id].password || svc[id].token));
     }
     const general = {};
@@ -87,7 +87,7 @@ module.exports = function createConfig({ dataDir, arrConfigDir = process.env.ARR
     return SERVICES[id].defaults[field] ? 'standard' : '';
   }
 
-  // vy för administrationen – hemligheter visas aldrig, bara om de är satta och varifrån
+  // view for the admin UI – secrets are never shown, only whether they are set and where from
   function adminView() {
     const e = effective();
     const services = {};
@@ -115,7 +115,7 @@ module.exports = function createConfig({ dataDir, arrConfigDir = process.env.ARR
         for (const [f, v] of Object.entries(fields)) {
           if (f === 'enabled') { next.services[id].enabled = !!v; continue; }
           if (!(f in SERVICES[id].fields)) continue;
-          if (SECRET.has(f) && (v === undefined || v === null || v === '••••••')) continue; // oförändrad hemlighet
+          if (SECRET.has(f) && (v === undefined || v === null || v === '••••••')) continue; // unchanged secret
           if (v === '') delete next.services[id][f]; else next.services[id][f] = String(v).trim();
         }
       }

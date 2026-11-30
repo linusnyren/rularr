@@ -1,7 +1,7 @@
-// Betyg: IMDb (från IMDb:s fria betygsfil, uppdateras dagligen) och Rotten Tomatoes (via Seerr).
-// IMDb:s fil har ~1,6 miljoner titlar – filmer, serier och avsnitt. Den hålls i minnet som sorterade
-// typade listor (≈15 MB) och slås upp med binärsökning, så att varje sida kan visa betyg direkt.
-// Filen får användas för personligt, icke-kommersiellt bruk: https://developer.imdb.com/non-commercial-datasets/
+// Ratings: IMDb (from IMDb's free ratings file, updated daily) and Rotten Tomatoes (via Seerr).
+// IMDb's file has ~1.7 million titles – movies, series and episodes. It's kept in memory as sorted
+// typed arrays (≈15 MB) and looked up with binary search, so every page can show ratings instantly.
+// The file may be used for personal, non-commercial use: https://developer.imdb.com/non-commercial-datasets/
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,13 +26,13 @@ module.exports = function createRatings({ CFG, seerrFetch, log = console.log }) 
     fs.renameSync(tmp, FILE);
   }
 
-  // packar upp och läser filen i strömmande bitar, byte för byte – ingen sträng per rad och aldrig hela
-  // filen i minnet, så att även en liten server (t.ex. Raspberry Pi) klarar det
+  // unpacks and reads the file in streamed chunks, byte by byte – no string per line and never the whole
+  // file in memory, so even a small server (e.g. a Raspberry Pi) copes
   async function parse() {
-    let cap = 1 << 21, n = 0;   // ~1,8 miljoner titlar idag; växer vid behov
+    let cap = 1 << 21, n = 0;   // ~1.8 million titles today; grows if needed
     let ids = new Int32Array(cap), rating = new Uint8Array(cap), votes = new Uint32Array(cap);
     let sorted = true, last = -1, header = true;
-    let field = 0, id = 0, r = 0, v = 0, isTt = 0, pos = 0;   // tillstånd över bitgränser
+    let field = 0, id = 0, r = 0, v = 0, isTt = 0, pos = 0;   // state across chunk boundaries
     const stream = fs.createReadStream(FILE).pipe(zlib.createGunzip({ chunkSize: 1 << 16 }));
     for await (const chunk of stream) {
       for (let k = 0; k < chunk.length; k++) {
@@ -59,9 +59,9 @@ module.exports = function createRatings({ CFG, seerrFetch, log = console.log }) 
       }
     }
     if (sorted) return { ids: ids.slice(0, n), rating: rating.slice(0, n), votes: votes.slice(0, n), n };
-    // Filen är sorterad som text (tt10000000 före tt1000001), binärsökningen behöver numerisk ordning.
-    // Sortera nyckel+radnummer i en Float64Array (inbyggd numerisk sortering, ingen JS-lista med miljoner element).
-    const SHIFT = 2 ** 22;   // plats för radnummer upp till ~4 miljoner
+    // The file is sorted as text (tt10000000 before tt1000001); binary search needs numeric order.
+    // Sort key+row number in a Float64Array (built-in numeric sort, no JS array with millions of elements).
+    const SHIFT = 2 ** 22;   // room for row numbers up to ~4 million
     const keys = new Float64Array(n);
     for (let k = 0; k < n; k++) keys[k] = ids[k] * SHIFT + k;
     keys.sort();
@@ -80,11 +80,11 @@ module.exports = function createRatings({ CFG, seerrFetch, log = console.log }) 
       try {
         let age = Infinity;
         try { age = Date.now() - fs.statSync(FILE).mtimeMs; } catch {}
-        if (age > DAY) { try { await download(); } catch (e) { if (age === Infinity) throw e; log('IMDb-betyg: kunde inte uppdatera (' + e.message + '), använder gårdagens'); } }
+        if (age > DAY) { try { await download(); } catch (e) { if (age === Infinity) throw e; log('IMDb ratings: could not update (' + e.message + '), using the previous file'); } }
         const t0 = Date.now();
         db = await parse();
-        log(`IMDb-betyg: ${db.n.toLocaleString('sv-SE')} titlar inlästa (${Date.now() - t0} ms)`);
-      } catch (e) { log('IMDb-betyg: ' + e.message); }
+        log(`IMDb ratings: ${db.n.toLocaleString('en-US')} titles loaded (${Date.now() - t0} ms)`);
+      } catch (e) { log('IMDb ratings: ' + e.message); }
       finally { loading = null; }
     })();
     return loading;
@@ -120,8 +120,8 @@ module.exports = function createRatings({ CFG, seerrFetch, log = console.log }) 
     return v;
   }
 
-  // GET /api/ratings?imdb=tt…&tmdb=…&type=movie|tv   → betyg för en titel
-  // GET /api/ratings?ids=tt1,tt2,…                    → bara IMDb, för många titlar (t.ex. avsnitt)
+  // GET /api/ratings?imdb=tt…&tmdb=…&type=movie|tv   → ratings for one title
+  // GET /api/ratings?ids=tt1,tt2,…                    → IMDb only, for many titles (e.g. episodes)
   async function handle(req, res, url, send) {
     const q = url.searchParams;
     if (q.get('ids')) {

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Rularr-installationen.
-//   node installer.js web    – guide i webbläsaren (standard), port 8590
-//   node installer.js cli    – samma frågor i terminalen
-//   node installer.js apply <svar.json> – utan frågor (för automatisering)
+// The Rularr installer.
+//   node installer.js web    – wizard in the browser (default), port 8590
+//   node installer.js cli    – the same questions in the terminal
+//   node installer.js apply <answers.json> – no questions (for automation)
 'use strict';
 const http = require('node:http');
 const fs = require('node:fs');
@@ -21,15 +21,15 @@ function baseAnswers() {
   const a = defaults();
   const env = detectEnv();
   if (process.env.RULARR_DIR) a.installDir = process.env.RULARR_DIR;
-  // datorns sökväg till installationsmappen (skiljer sig från RULARR_DIR på Windows)
+  // the computer's path to the install folder (differs from RULARR_DIR on Windows)
   a.hostDir = process.env.RULARR_HOST_DIR || a.installDir;
-  // språk och land från datorn (install.sh/install.ps1 skickar t.ex. sv_SE.UTF-8 eller en-GB)
+  // language and country from the computer (install.sh/install.ps1 pass e.g. sv_SE.UTF-8 or en-GB)
   const loc = String(process.env.RULARR_LANG || process.env.LANG || '').replace(/\..*$/, '');
   a.lang = /^sv/i.test(loc) ? 'sv' : 'en';
   const reg = /[-_]([A-Za-z]{2})$/.exec(loc);
   a.region = reg ? reg[1].toUpperCase() : (a.lang === 'sv' ? 'SE' : 'US');
   if (process.env.RULARR_MEDIA_DIR) a.mediaDir = process.env.RULARR_MEDIA_DIR;
-  // Windows (Docker Desktop): tjänsternas databaser i Docker-volymer i stället för på Windows-disken
+  // Windows (Docker Desktop): the services' databases in Docker volumes instead of on the Windows drive
   a.configVolumes = process.env.RULARR_HOST_OS === 'windows' || process.env.RULARR_CONFIG_VOLUMES === '1';
   if (process.env.RULARR_IMAGE) a.rularrImage = process.env.RULARR_IMAGE;
   if (process.env.RULARR_PROJECT) a.project = process.env.RULARR_PROJECT;
@@ -59,7 +59,7 @@ async function cli() {
   const { a, env } = baseAnswers();
   const t = createT(a.lang);
   const say = s => console.log(t(s));
-  // riktig terminal: fråga en i taget. Svar via pipe (automatisering): läs alla rader i förväg.
+  // real terminal: ask one at a time. Answers via a pipe (automation): read all lines up front.
   let rl = null, piped = null;
   if (process.stdin.isTTY) rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   else { let all = ''; for await (const c of process.stdin) all += c; piped = all.split(/\r?\n/); }
@@ -132,7 +132,7 @@ function web() {
       let body = ''; for await (const c of req) body += c;
       const { a } = baseAnswers(); const inp = JSON.parse(body || '{}');
       const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, indexers: { ...a.indexers, ...(inp.indexers || {}) }, hwaccel: a.hwaccel, configVolumes: a.configVolumes };
-      if (process.env.RULARR_DIR) { ans.installDir = process.env.RULARR_DIR; ans.hostDir = a.hostDir; } // mappen är monterad – får inte ändras här
+      if (process.env.RULARR_DIR) { ans.installDir = process.env.RULARR_DIR; ans.hostDir = a.hostDir; } // the folder is mounted – must not change here
       const errors = validate(ans);
       if (errors.length) return json(400, { errors });
       events.length = 0;
@@ -152,7 +152,7 @@ function web() {
   }).listen(port, () => console.log('\n' + createT(baseAnswers().a.lang)(`🜂  Rularr-installationen: öppna http://${process.env.RULARR_HOST || hostIp()}:${port} i webbläsaren`) + '\n'));
 }
 
-// ---------------------------------------------------------------- utan frågor
+// ---------------------------------------------------------------- no questions
 async function apply(file) {
   const { a } = baseAnswers();
   const inp = JSON.parse(fs.readFileSync(file, 'utf8'));
