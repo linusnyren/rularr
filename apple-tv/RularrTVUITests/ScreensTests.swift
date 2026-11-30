@@ -66,14 +66,14 @@ final class ScreensTests: XCTestCase {
         sleep(2)
         shot("03-home-rows")
 
-        // 3. details: a series with seasons, episodes, cast and ratings
-        select(app.buttons["poster-s1"], "Fjord Station")
+        // 3. details of the banner's movie: ratings, cast
+        select(app.buttons["hero-info"], "More info")
         XCTAssertTrue(app.buttons["detail-play"].waitForExistence(timeout: 15), "details not shown")
         sleep(4)
         shot("04-details")
         focus(app.buttons["person-person1"])
         sleep(2)
-        shot("05-details-episodes-cast")
+        shot("05-details-cast")
         remote.press(.menu); sleep(3)
 
         // 4. playback (resume from the hero banner)
@@ -85,9 +85,26 @@ final class ScreensTests: XCTestCase {
         remote.press(.menu); sleep(2)
         if !app.buttons["hero-play"].exists { remote.press(.menu); sleep(2) }
 
-        // 5. the other tabs
-        for (i, name) in [(1, "08-library"), (2, "09-search"), (3, "10-discover"), (4, "11-settings")] {
-            select(tab(i), name)
+        // 5. library, then a series from it: seasons and episodes
+        select(tab(1), "Library")
+        sleep(4)
+        shot("08-library")
+        if focus(app.buttons["Shows"].firstMatch) {
+            remote.press(.select); sleep(3)
+            select(app.buttons["poster-s1"], "Fjord Station")
+            if app.buttons["detail-play"].waitForExistence(timeout: 15) {
+                sleep(4)
+                shot("09-series")
+                focus(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode-'")).firstMatch)
+                sleep(2)
+                shot("10-series-episodes")
+                remote.press(.menu); sleep(3)
+            } else { XCTFail("series details not shown") }
+        } else { XCTFail("Shows tab not focusable") }
+
+        // 6. the other tabs
+        for (i, name) in [(2, "11-search"), (3, "12-discover"), (4, "13-settings")] {
+            focus(tab(i)); remote.press(.select)
             sleep(4)
             shot(name)
         }
@@ -98,6 +115,6 @@ final class ScreensTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Logga in med telefonen"].waitForExistence(timeout: 30), "Swedish sign-in not shown")
         XCTAssertTrue(app.staticTexts["Fortsätt titta"].waitForExistence(timeout: 40), "Swedish home not shown")
         sleep(4)
-        shot("12-home-swedish")
+        shot("14-home-swedish")
     }
 }

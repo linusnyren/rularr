@@ -68,6 +68,7 @@ final class Playback: ObservableObject {
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.externalMetadata = metadata(it)
         player.replaceCurrentItem(with: playerItem)
+        if let si = subIndex { await selectSubtitle(asset, playerItem, stream: it.MediaStreams?.first { $0.Index == si }) }
         if startTicks > 0 { await player.seek(to: CMTime(value: startTicks / 10_000, timescale: 1000)) }
         player.play()
         observe(playerItem)
@@ -142,6 +143,22 @@ final class Playback: ObservableObject {
         guard codec == "truehd" || codec.hasPrefix("dts") else { return nil }
         let atmos = audio.first { ($0.Codec ?? "").lowercased() == "eac3" && $0.Language == def.Language && (($0.DisplayTitle ?? "") + ($0.Profile ?? "")).contains("Atmos") }
         return atmos?.Index
+    }
+
+    /// Turn on the chosen subtitle explicitly – AVPlayer doesn't always auto-select an HLS rendition marked DEFAULT/FORCED
+    private func selectSubtitle(_ asset: AVURLAsset, _ playerItem: AVPlayerItem, stream: MediaStream?) async {
+        guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return }
+        let opts = group.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+        func lang(_ s: String?) -> String? {
+            guard let s, !s.isEmpty else { return nil }
+            return Locale(identifier: s).language.languageCode?.identifier(.alpha2) ?? s
+        }
+        let want = lang(stream?.Language)
+        let pick = group.defaultOption.flatMap { d in opts.contains(d) ? d : nil }
+            ?? opts.first { $0.displayName == stream?.DisplayTitle }
+            ?? opts.first { want != nil && lang($0.extendedLanguageTag) == want }
+            ?? opts.first
+        if let pick { playerItem.select(pick, in: group) }
     }
 
     /// The user's subtitle language (Jellyfin profile) – nothing if it's missing (not the file's default, often Chinese)
