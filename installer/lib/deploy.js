@@ -69,32 +69,43 @@ async function deploy(a, log) {
   try { await run('docker', ['pull', '-q', 'alpine:3.20'], {}, () => {}); } catch {}
   const host = await hostPathMapper(a, log);
   const mk = p => fs.mkdirSync(p, { recursive: true });
-  for (const id of Object.keys(SERVICES)) if (on(id)) mk(path.join(dir, 'config', id));
-  mk(path.join(dir, 'cache', 'jellyfin'));
-  if (on('qbittorrent')) mk(path.join(dir, 'config', 'qbittorrent', 'qBittorrent'));
+  const vol = !!a.configVolumes;
+  if (vol) mk(path.join(dir, 'config', 'rularr'));   // övriga tjänsters inställningar ligger i Docker-volymer
+  else {
+    for (const id of Object.keys(SERVICES)) if (on(id)) mk(path.join(dir, 'config', id));
+    mk(path.join(dir, 'cache', 'jellyfin'));
+    if (on('qbittorrent')) mk(path.join(dir, 'config', 'qbittorrent', 'qBittorrent'));
+  }
 
   // mediamappar enligt TRaSH Guides – skapas med en hjälpcontainer så att det fungerar även när
   // mediamappen inte är monterad i installationsprogrammet
   const sub = ['media/movies', 'media/tv', 'torrents/movies', 'torrents/tv', 'torrents/incomplete'];
+  // ägare sätts bara på de här mapparna – aldrig rekursivt, så ett befintligt bibliotek lämnas orört
+  const owned = ['media', 'torrents', ...sub];
   try {
-    if (!isWinPath(a.mediaDir) && (fs.existsSync(a.mediaDir) || !detectEnv().inContainer)) { sub.forEach(s => mk(path.join(a.mediaDir, s))); }
-    else throw new Error('extern');
+    if (!isWinPath(a.mediaDir) && (fs.existsSync(a.mediaDir) || !detectEnv().inContainer)) {
+      sub.forEach(s => mk(path.join(a.mediaDir, s)));
+      for (const s of owned) { try { fs.chownSync(path.join(a.mediaDir, s), a.puid, a.pgid); } catch {} }
+    } else throw new Error('extern');
   } catch {
-    await run('docker', ['run', '--rm', '-v', `${host(a.mediaDir)}:/m`, 'alpine:3.20', 'sh', '-c', `mkdir -p ${sub.map(s => '/m/' + s).join(' ')} && chown -R ${a.puid}:${a.pgid} /m/media /m/torrents`], {}, log);
+    await run('docker', ['run', '--rm', '-v', `${host(a.mediaDir)}:/m`, 'alpine:3.20', 'sh', '-c', `mkdir -p ${sub.map(s => '/m/' + s).join(' ')} && chown ${a.puid}:${a.pgid} ${owned.map(s => '/m/' + s).join(' ')}`], {}, log);
   }
 
   // qBittorrent: samma inloggning som allt annat, rätt nedladdningsmappar
+  let qbConf = null;
   if (on('qbittorrent')) {
     const conf = path.join(dir, 'config', 'qbittorrent', 'qBittorrent', 'qBittorrent.conf');
-    if (!fs.existsSync(conf)) {
-      fs.writeFileSync(conf, [
+    if (vol || !fs.existsSync(conf)) {
+      qbConf = [
         '[BitTorrent]', `Session\\Port=${g.torrentPort}`, 'Session\\DefaultSavePath=/data/torrents', 'Session\\TempPath=/data/torrents/incomplete', 'Session\\TempPathEnabled=true', '',
         '[LegalNotice]', 'Accepted=true', '',
         '[Preferences]', 'WebUI\\Address=*', `WebUI\\Username=${a.username}`, `WebUI\\Password_PBKDF2="${qbitHash(a.qbitPassword)}"`,
         'WebUI\\HostHeaderValidation=false', 'WebUI\\CSRFProtection=false', 'WebUI\\LocalHostAuth=true', '',
-      ].join('\n'));
+      ].join('\n');
+      if (!vol) fs.writeFileSync(conf, qbConf);
     }
   }
+  const volName = id => `${a.project}_${id}-config`;
 
   log('step', 'Skriver docker-compose.yml och .env');
   fs.writeFileSync(path.join(dir, 'docker-compose.yml'), g.compose);
@@ -106,7 +117,14 @@ async function deploy(a, log) {
   // RULARR_HOME/MEDIA_DIR i miljön går före .env – här inne används Dockers egna sökvägar,
   // i .env står datorns (så att `docker compose up` fungerar direkt på datorn också)
   const hostEnv = a.hostDir && a.hostDir !== a.installDir ? { RULARR_HOME: host(a.hostDir), MEDIA_DIR: host(a.mediaDir) } : {};
-  await run('docker', ['compose', '--project-directory', dir, '-f', path.join(dir, 'docker-compose.yml'), '--env-file', path.join(dir, '.env'), 'up', '-d', '--remove-orphans'], { cwd: dir, env: hostEnv }, log);
+  const compose = (...args) => run('docker', ['compose', '--project-directory', dir, '-f', path.join(dir, 'docker-compose.yml'), '--env-file', path.join(dir, '.env'), ...args], { cwd: dir, env: hostEnv }, log);
+  if (vol && qbConf) {
+    // skapa containrar och volymer utan att starta, lägg qBittorrents inställningar i dess volym (bara första gången)
+    await compose('create', '--remove-orphans');
+    execFileSync('docker', ['run', '--rm', '-i', '-v', `${volName('qbittorrent')}:/c`, 'alpine:3.20', 'sh', '-c',
+      `mkdir -p /c/qBittorrent && [ -f /c/qBittorrent/qBittorrent.conf ] || { cat > /c/qBittorrent/qBittorrent.conf && chown -R ${a.puid}:${a.pgid} /c; }`], { input: qbConf, stdio: ['pipe', 'pipe', 'pipe'] });
+  }
+  await compose('up', '-d', '--remove-orphans');
 
   // nå tjänsterna: kör vi i en container ansluter vi till stackens nätverk, annars via värdens portar
   const env = detectEnv();
@@ -119,7 +137,11 @@ async function deploy(a, log) {
     base = id => `http://${internal[id] || id}:${SERVICES[id].port}`;
   }
   log('step', 'Kopplar ihop tjänsterna');
-  const result = await wire(a, { dir, qbHost: g.qbHost, on, base }, log);
+  // läs en tjänsts inställningsfil (API-nycklar) – ur mappen eller ur Docker-volymen
+  const readConfig = (id, rel) => vol
+    ? execFileSync('docker', ['run', '--rm', '-v', `${volName(id)}:/c:ro`, 'alpine:3.20', 'cat', `/c/${rel}`], { stdio: ['ignore', 'pipe', 'ignore'] }).toString()
+    : fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8');
+  const result = await wire(a, { dir, qbHost: g.qbHost, on, base, readConfig }, log);
   if (env.inContainer) { try { execFileSync('docker', ['network', 'disconnect', `${a.project}_default`, os.hostname()], { stdio: 'pipe' }); } catch {} }
   return { ...result, ports: g.ports, qbitPassword: a.qbitPassword !== a.password ? a.qbitPassword : null };
 }

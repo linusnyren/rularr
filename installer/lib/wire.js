@@ -31,17 +31,18 @@ async function waitFor(url, log, name, { timeout = 300000, ok = r => r.status < 
   return false;
 }
 
-async function waitForFile(file, re, timeout = 180000) {
+async function waitForFile(read, re, timeout = 180000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
-    try { const m = fs.readFileSync(file, 'utf8').match(re); if (m) return m[1]; } catch {}
+    try { const m = read().match(re); if (m) return m[1]; } catch {}
     await sleep(2000);
   }
   return null;
 }
 
 module.exports = async function wire(a, ctx, log) {
-  const { dir, qbHost, on, base } = ctx; // base(id) → http://<värd>:<port>
+  const { dir, qbHost, on, base } = ctx;
+  const readConfig = ctx.readConfig || ((id, rel) => fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8')); // base(id) → http://<värd>:<port>
   const user = a.username, pass = a.password, qbPass = a.qbitPassword || a.password;
   const result = { done: [], manual: [] };
   // varje steg får tre försök – tjänster som precis startat svarar ibland ofullständigt
@@ -57,7 +58,7 @@ module.exports = async function wire(a, ctx, log) {
   };
 
   // ---------- Jellyfin ----------
-  let jfToken = null;
+  let jfToken = null, jfKey = null;
   await step('Jellyfin: grundinställning, administratör och bibliotek', async () => {
     const J = base('jellyfin');
     // under uppstart svarar Jellyfin med en HTML-sida – vänta på riktig JSON
@@ -83,16 +84,20 @@ module.exports = async function wire(a, ctx, log) {
         method: 'POST', headers: H, body: { LibraryOptions: { PreferredMetadataLanguage: 'sv', MetadataCountryCode: 'SE', EnableRealtimeMonitor: true, PathInfos: [{ Path: p }] } },
       });
     }
+    // API-nyckel åt Radarr/Sonarr så att de kan be Jellyfin uppdatera biblioteket efter en import
+    const findKey = async () => ((await http(J + '/Auth/Keys', { headers: H })).json?.Items || []).find(k => k.AppName === 'Radarr och Sonarr');
+    if (!(await findKey())) await http(`${J}/Auth/Keys?app=${encodeURIComponent('Radarr och Sonarr')}`, { method: 'POST', headers: H });
+    jfKey = (await findKey())?.AccessToken || null;
   });
 
   // ---------- API-nycklar ----------
   const keys = {};
   for (const id of ['radarr', 'sonarr', 'prowlarr']) {
     if (!on(id)) continue;
-    keys[id] = await waitForFile(path.join(dir, 'config', id, 'config.xml'), /<ApiKey>([^<]+)<\/ApiKey>/);
+    keys[id] = await waitForFile(() => readConfig(id, 'config.xml'), /<ApiKey>([^<]+)<\/ApiKey>/);
     if (!keys[id]) log('warn', `${id}: hittade ingen API-nyckel`);
   }
-  if (on('bazarr')) keys.bazarr = await waitForFile(path.join(dir, 'config', 'bazarr', 'config', 'config.yaml'), /^\s*apikey:\s*['"]?([^'"\s]+)/m);
+  if (on('bazarr')) keys.bazarr = await waitForFile(() => readConfig('bazarr', 'config/config.yaml'), /^\s*apikey:\s*['"]?([^'"\s]+)/m);
 
   // qBittorrents webbgränssnitt startar en stund efter containern (403 = uppe men kräver inloggning)
   if (on('qbittorrent')) await waitFor(`${base('qbittorrent')}/api/v2/app/version`, log, 'qBittorrent', { ok: r => r.status === 403 || r.ok });
@@ -100,7 +105,7 @@ module.exports = async function wire(a, ctx, log) {
   // ---------- Radarr / Sonarr ----------
   for (const [id, root, cat] of [['radarr', '/data/media/movies', 'movieCategory'], ['sonarr', '/data/media/tv', 'tvCategory']]) {
     if (!on(id) || !keys[id]) continue;
-    await step(`${id === 'radarr' ? 'Radarr' : 'Sonarr'}: mediamapp och qBittorrent`, async () => {
+    await step(`${id === 'radarr' ? 'Radarr' : 'Sonarr'}: mediamapp, qBittorrent och Jellyfin`, async () => {
       const B = base(id) + '/api/v3';
       const H = { 'X-Api-Key': keys[id] };
       await waitFor(B + '/system/status?apikey=' + keys[id], log, id, { ok: r => r.ok });
@@ -113,6 +118,22 @@ module.exports = async function wire(a, ctx, log) {
           const set = { host: qbHost, port: 8080, username: user, password: qbPass, [cat]: id };
           schema.fields.forEach(f => { if (f.name in set) f.value = set[f.name]; });
           await http(B + '/downloadclient?forceSave=true', { method: 'POST', headers: H, body: { ...schema, name: 'qBittorrent', enable: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true } });
+        }
+      }
+      // Jellyfin uppdaterar biblioteket direkt när något importerats, byts ut eller tas bort
+      // (på Windows-diskar märker Jellyfin inte nya filer själv)
+      if (jfKey) {
+        const notes = (await http(B + '/notification', { headers: H })).json;
+        if (!notes.some(n => n.implementation === 'MediaBrowser')) {
+          const schema = (await http(B + '/notification/schema', { headers: H })).json.find(s => s.implementation === 'MediaBrowser');
+          const set = { host: 'jellyfin', port: 8096, useSsl: false, apiKey: jfKey, notify: false, updateLibrary: true };
+          schema.fields.forEach(f => { if (f.name in set) f.value = set[f.name]; });
+          const triggers = {};
+          for (const k of Object.keys(schema)) {
+            const m = k.match(/^supportsOn(.+)$/);
+            if (m && schema[k] && /^(Download|Upgrade|Rename|MovieDelete|MovieFileDelete|MovieFileDeleteForUpgrade|SeriesDelete|EpisodeFileDelete|EpisodeFileDeleteForUpgrade|ImportComplete)$/.test(m[1])) triggers['on' + m[1]] = true;
+          }
+          await http(B + '/notification?forceSave=true', { method: 'POST', headers: H, body: { ...schema, name: 'Jellyfin', ...triggers } });
         }
       }
     });

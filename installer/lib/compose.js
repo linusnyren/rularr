@@ -67,6 +67,12 @@ function generate(a) {
   // installationsmappen: relativt (./) när installationsprogrammet ser den på samma sökväg som datorn (Linux/macOS),
   // annars via RULARR_HOME (Windows: C:/Users/…/rularr) så att compose-filen fungerar både därifrån och från installern
   const home = a.hostDir && a.hostDir !== a.installDir ? '${RULARR_HOME}' : '.';
+  // Windows/Docker Desktop: tjänsternas inställningar (SQLite-databaser) i Docker-volymer. Över Windows-
+  // diskar (C:\, D:\) fungerar inte SQLites fillåsning – det ger "database is locked" och trasiga databaser.
+  const vol = !!a.configVolumes;
+  const cfg = (id, target) => vol ? `      - ${id}-config:${target}` : `      - ${home}/config/${id}:${target}`;
+  const volumes = [];
+  const useVol = id => { if (vol) volumes.push(`${id}-config`); };
   const on = id => !!a.services[id] || !!SERVICES[id].required;
   const P = id => SERVICES[id].port + Number(a.portOffset || 0);
   const vpn = a.vpn.enabled && on('qbittorrent');
@@ -80,21 +86,27 @@ function generate(a) {
   L.push('# Skapad av Rularr-installationen. Ändra gärna – kör sedan `docker compose up -d`.', 'name: ' + a.project, 'services:');
 
   // Jellyfin (officiell image, körs som din användare)
-  L.push('  jellyfin:', '    image: jellyfin/jellyfin:latest', '    restart: unless-stopped', '    user: "${PUID}:${PGID}"');
+  L.push('  jellyfin:', '    image: jellyfin/jellyfin:latest', '    restart: unless-stopped');
+  if (!vol) L.push('    user: "${PUID}:${PGID}"');   // i volymer kör Jellyfin som standardanvändaren (äger volymen)
   if (a.hwaccel.dri) L.push('    devices:', '      - /dev/dri:/dev/dri', ...(a.hwaccel.renderGid != null ? ['    group_add:', `      - "${a.hwaccel.renderGid}"`] : []));
-  L.push('    environment:', '      TZ: ${TZ}', '    ports:', `      - "${P('jellyfin')}:8096"`, '    volumes:', '      - '+home+'/config/jellyfin:/config', '      - '+home+'/cache/jellyfin:/cache', '      - ${MEDIA_DIR}/media:/data/media');
+  L.push('    environment:', '      TZ: ${TZ}', '    ports:', `      - "${P('jellyfin')}:8096"`, '    volumes:', cfg('jellyfin', '/config'), vol ? '      - jellyfin-cache:/cache' : '      - '+home+'/cache/jellyfin:/cache', '      - ${MEDIA_DIR}/media:/data/media');
+  useVol('jellyfin'); if (vol) volumes.push('jellyfin-cache');
 
   if (on('seerr')) {
     L.push('  seerr:', '    image: ghcr.io/seerr-team/seerr:latest', '    init: true', '    restart: unless-stopped', '    environment:', '      TZ: ${TZ}', '      LOG_LEVEL: info',
-      '    ports:', `      - "${P('seerr')}:5055"`, '    volumes:', '      - '+home+'/config/seerr:/app/config');
+      '    ports:', `      - "${P('seerr')}:5055"`, '    volumes:', cfg('seerr', '/app/config'));
+    useVol('seerr');
   }
   for (const id of ['radarr', 'sonarr']) {
     if (!on(id)) continue;
     lsio(id, `lscr.io/linuxserver/${id}:latest`);
-    L.push('    ports:', `      - "${P(id)}:${SERVICES[id].port}"`, '    volumes:', `      - ${home}/config/${id}:/config`, '      - ${MEDIA_DIR}:/data');
+    L.push('    ports:', `      - "${P(id)}:${SERVICES[id].port}"`, '    volumes:', cfg(id, '/config'), '      - ${MEDIA_DIR}:/data');
+    useVol(id);
   }
-  if (on('prowlarr')) { lsio('prowlarr', 'lscr.io/linuxserver/prowlarr:latest'); L.push('    ports:', `      - "${P('prowlarr')}:9696"`, '    volumes:', '      - '+home+'/config/prowlarr:/config'); }
-  if (on('bazarr')) { lsio('bazarr', 'lscr.io/linuxserver/bazarr:latest'); L.push('    ports:', `      - "${P('bazarr')}:6767"`, '    volumes:', '      - '+home+'/config/bazarr:/config', '      - ${MEDIA_DIR}:/data'); }
+  if (on('prowlarr')) { lsio('prowlarr', 'lscr.io/linuxserver/prowlarr:latest'); L.push('    ports:', `      - "${P('prowlarr')}:9696"`, '    volumes:', cfg('prowlarr', '/config')); useVol('prowlarr'); }
+  // fast värdnamn: Bazarr läser annars container-id:t som värdnamn, och ett id som 297e83520417 tolkas som
+  // ett tal (oändligt) – då vägrar Bazarr spara inställningar
+  if (on('bazarr')) { lsio('bazarr', 'lscr.io/linuxserver/bazarr:latest'); L.push('    hostname: bazarr','    ports:', `      - "${P('bazarr')}:6767"`, '    volumes:', cfg('bazarr', '/config'), '      - ${MEDIA_DIR}:/data'); useVol('bazarr'); }
   if (vpn) {
     L.push('  gluetun:', '    image: qmcgaw/gluetun:latest', '    restart: unless-stopped', '    cap_add: [NET_ADMIN]', '    devices:', '      - /dev/net/tun:/dev/net/tun',
       '    environment:', '      TZ: ${TZ}', `      VPN_SERVICE_PROVIDER: ${q(a.vpn.provider)}`, '      VPN_TYPE: wireguard', '      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY}',
@@ -105,7 +117,8 @@ function generate(a) {
     lsio('qbittorrent', 'lscr.io/linuxserver/qbittorrent:latest', ['      WEBUI_PORT: 8080']);
     if (vpn) L.push('    network_mode: "service:gluetun"', '    depends_on: [gluetun]');
     else L.push('    ports:', `      - "${P('qbittorrent')}:8080"`, `      - "${tp}:${tp}"`, `      - "${tp}:${tp}/udp"`);
-    L.push('    volumes:', '      - '+home+'/config/qbittorrent:/config', '      - ${MEDIA_DIR}:/data');
+    L.push('    volumes:', cfg('qbittorrent', '/config'), '      - ${MEDIA_DIR}:/data');
+    useVol('qbittorrent');
   }
   if (on('flaresolverr')) L.push('  flaresolverr:', '    image: ghcr.io/flaresolverr/flaresolverr:latest', '    restart: unless-stopped', '    environment:', '      TZ: ${TZ}', '      LOG_LEVEL: info');
 
@@ -114,9 +127,13 @@ function generate(a) {
   if (on('seerr')) L.push('      SEERR_URL: http://seerr:5055');
   if (on('qbittorrent')) L.push(`      QBIT_URL: http://${qbHost}:8080`, '      QBIT_USER: ${ADMIN_USER}', '      QBIT_PASS: ${QBIT_PASSWORD}');
   for (const id of ['radarr', 'sonarr', 'prowlarr', 'bazarr']) if (on(id)) L.push(`      ${id.toUpperCase()}_URL: http://${id}:${SERVICES[id].port}`);
-  L.push('    ports:', `      - "${P('rularr')}:8585"`, '    volumes:', '      - '+home+'/config/rularr:/data', '      - '+home+'/config:/arr-config:ro');
+  L.push('    ports:', `      - "${P('rularr')}:8585"`, '    volumes:', '      - '+home+'/config/rularr:/data');
+  // Rularr läser API-nycklarna ur tjänsternas inställningar
+  if (vol) for (const v of volumes.filter(v => v.endsWith('-config'))) L.push(`      - ${v}:/arr-config/${v.replace(/-config$/, '')}:ro`);
+  else L.push('      - '+home+'/config:/arr-config:ro');
   const deps = ['jellyfin', 'seerr', 'radarr', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent'].filter(on);
   L.push(`    depends_on: [${deps.join(', ')}]`);
+  if (volumes.length) L.push('', '# tjänsternas inställningar (säkerhetskopiera med t.ex. `docker run --rm -v <volym>:/v -v .:/b alpine tar czf /b/<volym>.tgz -C /v .`)', 'volumes:', ...volumes.map(v => `  ${v}:`));
 
   const env = [
     '# Rularr-stacken. Den här filen innehåller lösenord – dela den inte.',
@@ -125,7 +142,7 @@ function generate(a) {
     ...(vpn ? [`WIREGUARD_PRIVATE_KEY=${a.vpn.privateKey}`] : []),
   ].join('\n') + '\n';
 
-  return { compose: L.join('\n') + '\n', env, qbHost, torrentPort: tp, ports: Object.fromEntries(Object.keys(SERVICES).filter(on).map(id => [id, P(id)])) };
+  return { compose: L.join('\n') + '\n', env, qbHost, torrentPort: tp, volumes, ports: Object.fromEntries(Object.keys(SERVICES).filter(on).map(id => [id, P(id)])) };
 }
 
 module.exports = { SERVICES, defaults, validate, generate, qbitPassword, isWinPath, normPath, isAbs };

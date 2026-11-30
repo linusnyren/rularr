@@ -21,6 +21,8 @@ function baseAnswers() {
   // datorns sökväg till installationsmappen (skiljer sig från RULARR_DIR på Windows)
   a.hostDir = process.env.RULARR_HOST_DIR || a.installDir;
   if (process.env.RULARR_MEDIA_DIR) a.mediaDir = process.env.RULARR_MEDIA_DIR;
+  // Windows (Docker Desktop): tjänsternas databaser i Docker-volymer i stället för på Windows-disken
+  a.configVolumes = process.env.RULARR_HOST_OS === 'windows' || process.env.RULARR_CONFIG_VOLUMES === '1';
   if (process.env.RULARR_IMAGE) a.rularrImage = process.env.RULARR_IMAGE;
   if (process.env.RULARR_PROJECT) a.project = process.env.RULARR_PROJECT;
   if (process.env.RULARR_PORT_OFFSET) a.portOffset = Number(process.env.RULARR_PORT_OFFSET);
@@ -99,7 +101,7 @@ function web() {
       if (running) return json(409, { error: 'Installationen pågår redan' });
       let body = ''; for await (const c of req) body += c;
       const { a } = baseAnswers(); const inp = JSON.parse(body || '{}');
-      const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, hwaccel: a.hwaccel };
+      const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, hwaccel: a.hwaccel, configVolumes: a.configVolumes };
       if (process.env.RULARR_DIR) { ans.installDir = process.env.RULARR_DIR; ans.hostDir = a.hostDir; } // mappen är monterad – får inte ändras här
       const errors = validate(ans);
       if (errors.length) return json(400, { errors });
