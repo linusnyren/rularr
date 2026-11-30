@@ -12,6 +12,7 @@ const readline = require('node:readline/promises');
 const { SERVICES, defaults, validate } = require('./lib/compose');
 const { deploy, detectEnv } = require('./lib/deploy');
 const { PUBLIC_INDEXERS } = require('./lib/wire');
+const createT = require('./lib/i18n');
 const loadIndexers = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'web', 'indexers.json'), 'utf8')); } catch { return []; } };
 
 const mode = process.argv[2] || 'web';
@@ -22,6 +23,11 @@ function baseAnswers() {
   if (process.env.RULARR_DIR) a.installDir = process.env.RULARR_DIR;
   // datorns sökväg till installationsmappen (skiljer sig från RULARR_DIR på Windows)
   a.hostDir = process.env.RULARR_HOST_DIR || a.installDir;
+  // språk och land från datorn (install.sh/install.ps1 skickar t.ex. sv_SE.UTF-8 eller en-GB)
+  const loc = String(process.env.RULARR_LANG || process.env.LANG || '').replace(/\..*$/, '');
+  a.lang = /^sv/i.test(loc) ? 'sv' : 'en';
+  const reg = /[-_]([A-Za-z]{2})$/.exec(loc);
+  a.region = reg ? reg[1].toUpperCase() : (a.lang === 'sv' ? 'SE' : 'US');
   if (process.env.RULARR_MEDIA_DIR) a.mediaDir = process.env.RULARR_MEDIA_DIR;
   // Windows (Docker Desktop): tjänsternas databaser i Docker-volymer i stället för på Windows-disken
   a.configVolumes = process.env.RULARR_HOST_OS === 'windows' || process.env.RULARR_CONFIG_VOLUMES === '1';
@@ -40,7 +46,7 @@ function summary(res, host) {
   for (const [id, p] of Object.entries(res.ports)) if (id !== 'rularr' && id !== 'flaresolverr') L.push(`  ${SERVICES[id].name.padEnd(10)} http://${host}:${p}`);
   if (res.qbitPassword) L.push('', `  qBittorrent har fått ett eget lösenord (ditt innehåller tecken som Radarr/Sonarr inte klarar): ${res.qbitPassword}`, '  Det står också i .env (QBIT_PASSWORD).');
   if (res.manual.length) { L.push('', '⚠️  Gör detta för hand:'); res.manual.forEach(m => L.push('   - ' + m)); }
-  L.push('', 'Nästa steg: lägg till indexerare (sökkällor) i Prowlarr – de synkas sedan automatiskt till Radarr och Sonarr.');
+  L.push('', 'Nästa steg: öppna Rularr och börja beställa filmer och serier. Fler sökkällor lägger du till under ⚙︎ → Prowlarr.');
   return L.join('\n');
 }
 function hostIp() {
@@ -51,27 +57,29 @@ function hostIp() {
 // ---------------------------------------------------------------- terminal
 async function cli() {
   const { a, env } = baseAnswers();
+  const t = createT(a.lang);
+  const say = s => console.log(t(s));
   // riktig terminal: fråga en i taget. Svar via pipe (automatisering): läs alla rader i förväg.
   let rl = null, piped = null;
   if (process.stdin.isTTY) rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   else { let all = ''; for await (const c of process.stdin) all += c; piped = all.split(/\r?\n/); }
   const ask = async (qq, def) => {
-    const prompt = `${qq}${def !== undefined && def !== '' ? ` [${def}]` : ''}: `;
+    const prompt = `${t(qq)}${def !== undefined && def !== '' ? ` [${def}]` : ''}: `;
     let v;
     if (rl) v = (await rl.question(prompt)).trim();
     else { v = (piped.length ? piped.shift() : '').trim(); console.log(prompt + (/(lösen|nyckel|password|cookie|key|token)/i.test(qq) ? '••••' : v)); }
     return v || def;
   };
-  const yes = async (qq, def) => /^(j|ja|y|yes)$/i.test(await ask(qq + ' (j/n)', def ? 'j' : 'n'));
-  console.log('\n🜂  Rularr – installation av hela arr-stacken\n');
-  if (!env.docker || !env.compose) { console.log('❌ Docker med Compose behövs. Se https://docs.docker.com/get-docker/'); process.exit(1); }
-  if (process.env.RULARR_DIR) console.log(`Installationsmapp: ${a.hostDir}`);   // monterad av install.sh/install.ps1
+  const yes = async (qq, def) => /^(j|ja|y|yes)$/i.test(await ask(qq + ' (j/n)', def ? (a.lang === 'en' ? 'y' : 'j') : 'n'));
+  say('\n🜂  Rularr – installation av hela arr-stacken\n');
+  if (!env.docker || !env.compose) { say('❌ Docker med Compose behövs. Se https://docs.docker.com/get-docker/'); process.exit(1); }
+  if (process.env.RULARR_DIR) say(`Installationsmapp: ${a.hostDir}`);   // monterad av install.sh/install.ps1
   else { a.installDir = await ask('Installationsmapp (config och docker-compose.yml)', a.installDir); a.hostDir = a.installDir; }
   a.mediaDir = await ask(`Mediamapp (filmer, serier och nedladdningar)${process.env.RULARR_HOST_OS === 'windows' ? ', t.ex. D:\\Media' : ''}`, a.mediaDir);
   a.timezone = await ask('Tidszon', a.timezone);
-  console.log('\nVilka tjänster vill du ha? (Jellyfin och Rularr ingår alltid)');
-  for (const [id, s] of Object.entries(SERVICES)) if (!s.required) a.services[id] = await yes(`  ${s.name} – ${s.desc}`, a.services[id]);
-  console.log('\nKonto – används för Jellyfin, qBittorrent och Seerr (och därmed Rularr)');
+  say('\nVilka tjänster vill du ha? (Jellyfin och Rularr ingår alltid)');
+  for (const [id, s] of Object.entries(SERVICES)) if (!s.required) a.services[id] = await yes(`  ${s.name} – ${t(s.desc)}`, a.services[id]);
+  say('\nKonto – används för Jellyfin, qBittorrent och Seerr (och därmed Rularr)');
   a.username = await ask('Användarnamn', a.username);
   a.password = await ask('Lösenord (minst 8 tecken)', '');
   if (a.services.qbittorrent && await yes('Skicka nedladdningar via VPN (WireGuard, t.ex. Mullvad/Proton)?', false)) {
@@ -82,7 +90,7 @@ async function cli() {
     a.vpn.countries = await ask('  Land', a.vpn.countries);
   }
   if (a.services.prowlarr) {
-    console.log('\nSökkällor – Prowlarr letar efter filmer och serier hos dem');
+    say('\nSökkällor – Prowlarr letar efter filmer och serier hos dem');
     a.indexers.public = await yes(`Lägg till öppna sökkällor automatiskt (${PUBLIC_INDEXERS.slice(0, 4).join(', ')} …)?`, true);
     const list = loadIndexers();
     for (;;) {
@@ -93,7 +101,7 @@ async function cli() {
       const def = hits[0] || (list.filter(d => d.name.toLowerCase().includes(lc)).length === 1 ? list.find(d => d.name.toLowerCase().includes(lc)) : null);
       if (!def) {
         const sug = list.filter(d => d.name.toLowerCase().includes(lc)).slice(0, 8).map(d => d.name);
-        console.log(sug.length ? `  Menade du: ${sug.join(', ')}?` : '  Hittade ingen sådan sökkälla.');
+        say(sug.length ? `  Menade du: ${sug.join(', ')}?` : '  Hittade ingen sådan sökkälla.');
         continue;
       }
       const fields = {};
@@ -102,11 +110,11 @@ async function cli() {
     }
   }
   const errors = validate(a);
-  if (errors.length) { console.log('\n❌ ' + errors.join('\n❌ ')); process.exit(1); }
+  if (errors.length) { console.log('\n❌ ' + errors.map(t).join('\n❌ ')); process.exit(1); }
   if (!(await yes('\nInstallera nu?', true))) process.exit(0);
   if (rl) rl.close();
-  const res = await deploy(a, (type, msg) => console.log(type === 'step' ? `\n▶ ${msg}` : type === 'ok' ? `  ✓ ${msg}` : type === 'warn' ? `  ⚠ ${msg}` : `    ${msg}`));
-  console.log(summary(res, process.env.RULARR_HOST || hostIp()));
+  const res = await deploy(a, (type, msg) => { msg = type === 'cmd' ? msg : t(msg); console.log(type === 'step' ? `\n▶ ${msg}` : type === 'ok' ? `  ✓ ${msg}` : type === 'warn' ? `  ⚠ ${msg}` : `    ${type === 'cmd' && /^(Sökkällor|Svarade|Datorns)/.test(msg) ? t(msg) : msg}`); });
+  console.log(t(summary(res, process.env.RULARR_HOST || hostIp())));
 }
 
 // ---------------------------------------------------------------- webbguide
@@ -141,7 +149,7 @@ function web() {
     if (!f.startsWith(WEB) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }[path.extname(f)] || 'application/octet-stream' });
     fs.createReadStream(f).pipe(res);
-  }).listen(port, () => console.log(`\n🜂  Rularr-installationen: öppna http://${process.env.RULARR_HOST || hostIp()}:${port} i webbläsaren\n`));
+  }).listen(port, () => console.log('\n' + createT(baseAnswers().a.lang)(`🜂  Rularr-installationen: öppna http://${process.env.RULARR_HOST || hostIp()}:${port} i webbläsaren`) + '\n'));
 }
 
 // ---------------------------------------------------------------- utan frågor
@@ -152,7 +160,7 @@ async function apply(file) {
   const errors = validate(ans);
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
   const res = await deploy(ans, (type, msg) => console.log(`[${type}] ${msg}`));
-  console.log(summary(res, process.env.RULARR_HOST || hostIp()));
+  console.log(createT(ans.lang)(summary(res, process.env.RULARR_HOST || hostIp())));
   if (res.manual.length) process.exitCode = 2;
 }
 

@@ -261,11 +261,14 @@ async function ensureSeerrUser(s) {
 
 // Små cache för titlar i beställningslistan
 const titleCache = new Map();
-async function mediaTitle(type, tmdbId) {
-  const key = type + ':' + tmdbId;
+// användarens språk (sätts av webbappen i kakan rularr_lang) – Seerr ger titlar och beskrivningar på det
+function reqLang(req) { const m = /(?:^|;\s*)rularr_lang=(sv|en)/.exec(req.headers.cookie || ''); return m ? m[1] : 'sv'; }
+
+async function mediaTitle(type, tmdbId, lang = 'sv') {
+  const key = type + ':' + tmdbId + ':' + lang;
   const hit = titleCache.get(key);
   if (hit && hit.t > Date.now() - 6 * 3600e3) return hit.v;
-  const d = await seerrFetch(`/${type}/${tmdbId}?language=sv`);
+  const d = await seerrFetch(`/${type}/${tmdbId}?language=${lang}`);
   const v = {
     title: d.title || d.name,
     year: (d.releaseDate || d.firstAirDate || '').slice(0, 4),
@@ -294,29 +297,30 @@ const DISCOVER = {
 
 async function seerrApi(req, res, s, sub, url) {
   const q = url.searchParams;
+  const lang = reqLang(req);
   const asUser = s.seerrUserId || undefined;
   if (req.method === 'GET' && sub.startsWith('/discover/')) {
     const key = sub.slice('/discover/'.length);
     if (!DISCOVER[key]) return send(res, 404, { error: 'Okänd lista' });
-    return send(res, 200, await seerrFetch(DISCOVER[key] + '?' + seerrQuery({ page: q.get('page') || 1, language: 'sv' }), { userId: asUser }));
+    return send(res, 200, await seerrFetch(DISCOVER[key] + '?' + seerrQuery({ page: q.get('page') || 1, language: lang }), { userId: asUser }));
   }
   if (req.method === 'GET' && sub === '/search') {
-    return send(res, 200, await seerrFetch('/search?' + seerrQuery({ query: q.get('query') || '', page: q.get('page') || 1, language: 'sv' }), { userId: asUser }));
+    return send(res, 200, await seerrFetch('/search?' + seerrQuery({ query: q.get('query') || '', page: q.get('page') || 1, language: lang }), { userId: asUser }));
   }
   let m;
   if (req.method === 'GET' && (m = sub.match(/^\/(movie|tv)\/(\d+)$/))) {
-    return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}?language=sv`, { userId: asUser }));
+    return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}?language=${lang}`, { userId: asUser }));
   }
   if (req.method === 'GET' && (m = sub.match(/^\/(movie|tv)\/(\d+)\/(recommendations|similar)$/))) {
-    return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}/${m[3]}?` + seerrQuery({ page: 1, language: 'sv' }), { userId: asUser }));
+    return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}/${m[3]}?` + seerrQuery({ page: 1, language: lang }), { userId: asUser }));
   }
   if (req.method === 'GET' && (m = sub.match(/^\/person\/(\d+)$/))) {
     // biografin finns sällan på svenska – ta den engelska då
-    const [sv, en] = await Promise.all([seerrFetch(`/person/${m[1]}?language=sv`, { userId: asUser }), seerrFetch(`/person/${m[1]}?language=en`, { userId: asUser }).catch(() => ({}))]);
+    const [sv, en] = await Promise.all([seerrFetch(`/person/${m[1]}?language=${lang}`, { userId: asUser }), seerrFetch(`/person/${m[1]}?language=en`, { userId: asUser }).catch(() => ({}))]);
     return send(res, 200, { ...sv, biography: sv.biography || en.biography || '', biographyLang: sv.biography ? 'sv' : 'en' });
   }
   if (req.method === 'GET' && (m = sub.match(/^\/person\/(\d+)\/combined_credits$/))) {
-    return send(res, 200, await seerrFetch(`/person/${m[1]}/combined_credits?language=sv`, { userId: asUser }));
+    return send(res, 200, await seerrFetch(`/person/${m[1]}/combined_credits?language=${lang}`, { userId: asUser }));
   }
   if (req.method === 'GET' && sub === '/requests') {
     const filter = q.get('mine') === '1' ? { requestedBy: await ensureSeerrUser(s) } : {};
@@ -324,7 +328,7 @@ async function seerrApi(req, res, s, sub, url) {
     const d = await seerrFetch('/request?' + seerrQuery({ take: Math.min(Number(q.get('take') || 20), 50), skip: q.get('skip') || 0, sort: 'added', filter: fl, ...filter }), { userId: asUser });
     const results = await Promise.all(d.results.map(async r => {
       let info = {};
-      try { info = await mediaTitle(r.type, r.media.tmdbId); } catch { /* titel saknas */ }
+      try { info = await mediaTitle(r.type, r.media.tmdbId, lang); } catch { /* titel saknas */ }
       return {
         id: r.id,
         status: r.status, // 1 väntar på godkännande, 2 godkänd, 3 nekad, 4 misslyckad, 5 klar

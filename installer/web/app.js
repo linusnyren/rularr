@@ -37,6 +37,7 @@ function answers() {
     services, mediaDir: $('#mediaDir').value.trim(), timezone: $('#timezone').value.trim(),
     username: $('#username').value.trim(), password: $('#password').value,
     vpn: { enabled: $('#vpnOn').checked, provider: $('#vpnProvider').value.trim(), privateKey: $('#vpnKey').value.trim(), addresses: $('#vpnAddr').value.trim(), countries: $('#vpnCountry').value.trim() },
+    lang: window.LANG || 'sv', region: (/[-_]([A-Za-z]{2})$/.exec(navigator.language || '') || [])[1] || (window.LANG === 'en' ? 'US' : 'SE'),
     indexers: { public: $('#pubIdx').checked, private: privIdx.map(p => ({ name: p.name, fields: { ...p.fields } })) },
   };
 }
@@ -76,7 +77,7 @@ function review() {
     <div><span>Mediamapp</span><b>${esc(a.mediaDir)}</b></div>
     <div><span>Konto</span><b>${esc(a.username)}</b></div>
     <div><span>VPN</span><b>${a.vpn.enabled ? esc(a.vpn.provider) + ' (' + esc(a.vpn.countries) + ')' : 'Nej'}</b></div>
-    ${a.services.prowlarr ? `<div><span>Sökkällor</span><b>${esc([a.indexers.public ? 'Öppna' : '', ...a.indexers.private.map(p => p.name)].filter(Boolean).join(', ') || 'Inga – läggs till senare i Prowlarr')}</b></div>` : ''}
+    ${a.services.prowlarr ? `<div><span>Sökkällor</span><b>${esc([a.indexers.public ? (window.T || String)('Öppna') : '', ...a.indexers.private.map(p => p.name)].filter(Boolean).join(', ') || 'Inga – läggs till senare i Prowlarr')}</b></div>` : ''}
     <div><span>Hårdvaruacceleration</span><b>${D.env.dri ? 'Ja' : 'Nej'}</b></div>`;
   $('#errors').textContent = '';
 }
@@ -145,7 +146,7 @@ function follow() {
         <div class="links">${Object.keys(r.ports).filter(id => !['rularr', 'flaresolverr'].includes(id)).map(id => `<a href="${url(id)}" target="_blank" rel="noopener">${esc(D.services[id].name)}</a>`).join('')}</div>
         ${r.qbitPassword ? `<div class="note"><b>qBittorrent</b> har fått ett eget lösenord eftersom ditt innehåller tecken som Radarr och Sonarr inte klarar: <code>${esc(r.qbitPassword)}</code> (står också i .env).</div>` : ''}
         ${r.manual.length ? `<div class="note warn"><b>Gör detta för hand:</b><ul>${r.manual.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
-        <div class="note"><b>Nästa steg:</b> lägg till indexerare (sökkällor) i <a href="${url('prowlarr')}" target="_blank" rel="noopener">Prowlarr</a> – de synkas automatiskt till Radarr och Sonarr. Sedan kan du börja beställa i Rularr.</div>`;
+        <div class="note"><b>Nästa steg:</b> öppna Rularr och börja beställa filmer och serier. Fler sökkällor lägger du till under ⚙︎ → Prowlarr.</div>`;
     }
   };
 }

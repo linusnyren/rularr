@@ -20,7 +20,8 @@ Watch, request, download and administer your whole *arr stack – Jellyfin, Seer
   <img src="docs/screenshots/home.png" alt="Rularr home page" width="900">
 </p>
 
-> **Language:** the interface is currently in Swedish 🇸🇪. Translations are very welcome – see [CONTRIBUTING.md](CONTRIBUTING.md).
+> **Languages:** English and Swedish – picked automatically from your browser/computer language and changeable in the
+> user menu. The installer follows it too. More translations are very welcome – see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 

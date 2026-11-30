@@ -6,6 +6,8 @@
 <title>Installera Rularr</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
+<script src="/i18n-en.js"></script>
+<script src="/i18n.js"></script>
 </head>
 <body>
 <main class="wrap">
@@ -52,7 +54,7 @@
   <section class="card" data-step="3" hidden>
     <h2>Sökkällor</h2>
     <p class="muted">Prowlarr letar efter filmer och serier hos sökkällor (indexerare) och delar dem med Radarr och Sonarr.</p>
-    <label class="check"><input type="checkbox" id="pubIdx" checked> <span>Lägg till öppna sökkällor automatiskt <small class="muted">– <span id="pubNames"></span>. Varje källa testas och läggs bara till om den svarar.</small></span></label>
+    <label class="check"><input type="checkbox" id="pubIdx" checked> <span>Lägg till öppna sökkällor automatiskt <small class="muted">– <span id="pubNames" translate="no"></span>. <span>Varje källa testas och läggs bara till om den svarar.</span></small></span></label>
     <h3>Privata sökkällor <small class="muted">(valfritt)</small></h3>
     <p class="muted small">Har du konto hos t.ex. TorrentLeech eller IPTorrents? Lägg till dem här så kopplas de in direkt – uppgifterna hittar du i din profil på sajten.</p>
     <div class="idx-add"><input id="idxSearch" list="idxNames" placeholder="Sök, t.ex. TorrentLeech" autocomplete="off"><datalist id="idxNames"></datalist><button class="btn" id="idxAdd" type="button">Lägg till</button></div>

@@ -14,6 +14,8 @@
 <meta name="format-detection" content="telephone=no">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/style.css">
+<script src="/i18n-en.js"></script>
+<script src="/i18n.js"></script>
 </head>
 <body>
 
@@ -63,6 +65,7 @@
       <div id="userMenu" class="menu" hidden>
         <div class="menu-head" id="userName"></div>
         <button id="adminBtn" hidden>⚙︎ Inställningar</button>
+        <label class="menu-lang"><span>Språk</span><select id="langSel" translate="no"><option value="auto">Automatiskt</option><option value="sv">Svenska</option><option value="en">English</option></select></label>
         <button id="reloadBtn">Uppdatera</button>
         <button id="logoutBtn">Logga ut</button>
       </div>

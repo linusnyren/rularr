@@ -46,7 +46,7 @@ const fmtBytes = b => {
   if (!b && b !== 0) return '–';
   const u = ['B', 'kB', 'MB', 'GB', 'TB']; let i = 0;
   while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
-  return (b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1)).toString().replace('.', ',') + ' ' + u[i];
+  return (b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1)).toString().replace('.', DEC) + ' ' + u[i];
 };
 const fmtSpeed = b => fmtBytes(b) + '/s';
 const fmtEta = s => {
@@ -65,7 +65,7 @@ const relTime = iso => {
   if (d < 3600) return `${Math.max(1, Math.round(d / 60))} min sedan`;
   if (d < 86400) return `${Math.round(d / 3600)} h sedan`;
   if (d < 86400 * 30) return `${Math.round(d / 86400)} d sedan`;
-  return new Date(iso).toLocaleDateString('sv-SE');
+  return new Date(iso).toLocaleDateString(LOCALE);
 };
 
 let toastTimer;
@@ -143,7 +143,7 @@ function seerrCard(r) {
       <span class="badge type">${r.mediaType === 'tv' ? 'Serie' : 'Film'}</span>
     </div>
     <div class="card-title">${esc(title)}</div>
-    <div class="card-sub">${esc([year, r.voteAverage ? '★ ' + r.voteAverage.toFixed(1).replace('.', ',') : ''].filter(Boolean).join(' · '))}</div>
+    <div class="card-sub">${esc([year, r.voteAverage ? '★ ' + r.voteAverage.toFixed(1).replace('.', DEC) : ''].filter(Boolean).join(' · '))}</div>
   </button>`;
 }
 const skeletons = (n, wide) => Array.from({ length: n }, () => `<div class="card"><div class="poster skeleton" ${wide ? '' : ''}></div><div class="card-title skeleton" style="height:12px;border-radius:4px;margin-top:9px"></div></div>`).join('');
@@ -172,7 +172,7 @@ async function loadShowcase() {
   LG.data = d;
   $('#login').classList.add('lg-rich');
   const img = (id, kind) => `/api/showcase/img/${id}/${kind}`;
-  const c = d.counts, nf = n => n.toLocaleString('sv-SE');
+  const c = d.counts, nf = n => n.toLocaleString(LOCALE);
   $('#lgStats').innerHTML = [c.movies && `<span><b>${nf(c.movies)}</b> filmer</span>`, c.series && `<span><b>${nf(c.series)}</b> serier</span>`, c.episodes && `<span><b>${nf(c.episodes)}</b> avsnitt</span>`].filter(Boolean).join('<i></i>');
   if (d.posters.length >= 8) {
     const row = d.posters.map(p => `<img src="${img(p.id, 'poster')}" alt="" loading="lazy" decoding="async">`).join('');
@@ -188,7 +188,7 @@ async function loadShowcase() {
       s.style.backgroundImage = `url("${pre.src}")`;
       s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
       slides[LG.slide ^ 1].classList.remove('on');
-      const meta = [h.year, h.type === 'Series' ? (h.seasons ? `${h.seasons} ${h.seasons === 1 ? 'säsong' : 'säsonger'}` : 'Serie') : h.runtime ? `${Math.floor(h.runtime / 60) ? Math.floor(h.runtime / 60) + ' h ' : ''}${h.runtime % 60} min` : '', h.rating ? '★ ' + h.rating.toFixed(1).replace('.', ',') : ''].filter(Boolean);
+      const meta = [h.year, h.type === 'Series' ? (h.seasons ? `${h.seasons} ${h.seasons === 1 ? 'säsong' : 'säsonger'}` : 'Serie') : h.runtime ? `${Math.floor(h.runtime / 60) ? Math.floor(h.runtime / 60) + ' h ' : ''}${h.runtime % 60} min` : '', h.rating ? '★ ' + h.rating.toFixed(1).replace('.', DEC) : ''].filter(Boolean);
       $('#lgShow').innerHTML = `
         <div class="lg-kicker">I biblioteket</div>
         ${h.logo ? `<img class="lg-logo" src="${img(h.id, 'logo')}" alt="${esc(h.name)}" data-title="${esc(h.name)}">` : `<h2 class="lg-title">${esc(h.name)}</h2>`}
@@ -236,6 +236,9 @@ $('#setupForm').addEventListener('submit', async e => {
 });
 $('#userBtn').addEventListener('click', e => { e.stopPropagation(); $('#userMenu').hidden = !$('#userMenu').hidden; });
 document.addEventListener('click', () => { $('#userMenu').hidden = true; });
+$('#langSel').value = window.LANG_PREF || 'auto';
+$('#langSel').addEventListener('change', e => setLanguage(e.target.value));
+$('#langSel').addEventListener('click', e => e.stopPropagation());
 $('#logoutBtn').addEventListener('click', async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); location.reload(); });
 
 async function boot() {
@@ -614,7 +617,7 @@ async function showSeason(seriesId, seasonId) {
       </div>
       <div style="min-width:0">
         <div class="ep-title">${ep.IndexNumber ?? ''}. ${esc(ep.Name)}</div>
-        <div class="muted" style="font-size:.8rem"><span class="ep-imdb" hidden></span>${[ep.RunTimeTicks ? fmtRuntime(ep.RunTimeTicks) : '', ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString('sv-SE') : '', ...mediaBadges(ep.MediaStreams)].filter(Boolean).join(' · ')}</div>
+        <div class="muted" style="font-size:.8rem"><span class="ep-imdb" hidden></span>${[ep.RunTimeTicks ? fmtRuntime(ep.RunTimeTicks) : '', ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString(LOCALE) : '', ...mediaBadges(ep.MediaStreams)].filter(Boolean).join(' · ')}</div>
         <div class="ep-ov">${esc(ep.Overview || '')}</div>
       </div>
     </div>`;
@@ -733,8 +736,8 @@ function torRow(t, canControl) {
   const pct = (t.progress * 100);
   const stopped = /^(paused|stopped)/.test(t.state);
   const meta = isDone(t)
-    ? `<span>${label} · ${fmtBytes(t.size)}</span><span>${t.upspeed ? '↑ ' + fmtSpeed(t.upspeed) : 'ratio ' + t.ratio.toFixed(2).replace('.', ',')}</span>`
-    : `<span>${label} · ${pct.toFixed(1).replace('.', ',')} % av ${fmtBytes(t.size)}</span><span>${t.dlspeed ? '↓ ' + fmtSpeed(t.dlspeed) + ' · ' + fmtEta(t.eta) : t.num_seeds + ' seeds'}</span>`;
+    ? `<span>${label} · ${fmtBytes(t.size)}</span><span>${t.upspeed ? '↑ ' + fmtSpeed(t.upspeed) : 'ratio ' + t.ratio.toFixed(2).replace('.', DEC)}</span>`
+    : `<span>${label} · ${pct.toFixed(1).replace('.', DEC)} % av ${fmtBytes(t.size)}</span><span>${t.dlspeed ? '↓ ' + fmtSpeed(t.dlspeed) + ' · ' + fmtEta(t.eta) : t.num_seeds + ' seeds'}</span>`;
   return `<div class="tor" data-hash="${t.hash}">
     <div class="tor-name">${esc(t.name)}</div>
     ${isDone(t) ? '' : `<div class="bar ${cls}"><i style="width:${pct.toFixed(1)}%"></i></div>`}
@@ -1449,7 +1452,7 @@ function showHero(k) {
   const facts = [
     s.ProductionYear, s.OfficialRating,
     s.Type === 'Series' ? (s.ChildCount ? `${s.ChildCount} säsong${s.ChildCount > 1 ? 'er' : ''}` : 'Serie') : (s.RunTimeTicks ? fmtRuntime(s.RunTimeTicks) : ''),
-    s.CommunityRating ? '★ ' + s.CommunityRating.toFixed(1).replace('.', ',') : '',
+    s.CommunityRating ? '★ ' + s.CommunityRating.toFixed(1).replace('.', DEC) : '',
   ].filter(Boolean);
   const badges = s.Type === 'Movie' ? mediaBadges(s.MediaStreams).filter(b => /4K|Dolby|HDR|Atmos/.test(b)) : [];
   const label = x.resume ? (p.Type === 'Episode' ? `Fortsätt S${p.ParentIndexNumber}:E${p.IndexNumber}` : 'Fortsätt') : (s.Type === 'Series' ? 'Spela' : 'Spela');

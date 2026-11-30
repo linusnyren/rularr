@@ -3,15 +3,15 @@
 // studio/kanal, liknande titlar och personsidor med biografi och filmografi.
 // Använder hjälpfunktionerna i app.js (api, jf, qs, esc, uid, jfImg, tmdbImg, libCard, seerrCard, openModal …).
 
-const fmtVotes = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' mn' : n >= 1e3 ? Math.round(n / 1e3) + ' tn' : String(n);
-const fmtScore = x => Number(x).toFixed(1).replace('.', ',');
+const fmtVotes = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', DEC) + ' mn' : n >= 1e3 ? Math.round(n / 1e3) + ' tn' : String(n);
+const fmtScore = x => Number(x).toFixed(1).replace('.', DEC);
 const initials = n => String(n || '?').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
 // ---------------- betyg ----------------
 function ratingsHtml(r, tmdbScore) {
   const out = [];
   if (r && r.imdb) {
-    out.push(`<a class="rate rate-imdb" href="${esc(r.imdb.url)}" target="_blank" rel="noopener" title="${r.imdb.votes.toLocaleString('sv-SE')} röster på IMDb">
+    out.push(`<a class="rate rate-imdb" href="${esc(r.imdb.url)}" target="_blank" rel="noopener" title="${r.imdb.votes.toLocaleString(LOCALE)} röster på IMDb">
       <b class="rate-logo">IMDb</b><span class="rate-val">${fmtScore(r.imdb.rating)}</span><small>${fmtVotes(r.imdb.votes)}</small></a>`);
   }
   if (r && r.rt && r.rt.critics != null) {
@@ -44,7 +44,7 @@ async function fillEpisodeRatings(box) {
     for (const e of els) {
       const x = r[e.dataset.imdb];
       const slot = e.querySelector('.ep-imdb');
-      if (x && slot) { slot.innerHTML = `<b>IMDb</b> ${fmtScore(x.rating)}`; slot.title = `${x.votes.toLocaleString('sv-SE')} röster`; slot.hidden = false; }
+      if (x && slot) { slot.innerHTML = `<b>IMDb</b> ${fmtScore(x.rating)}`; slot.title = `${x.votes.toLocaleString(LOCALE)} röster`; slot.hidden = false; }
     }
   } catch {}
 }
@@ -150,8 +150,8 @@ async function openPerson({ jfId, tmdb, name }, replay) {
   const dept = { Acting: 'Skådespelare', Directing: 'Regissör', Writing: 'Manusförfattare', Production: 'Producent', Sound: 'Musik', Camera: 'Foto', Editing: 'Klippning', Creator: 'Skapare' }[p && p.knownForDepartment] || '';
   const facts = [
     dept,
-    born ? `Född ${born.toLocaleDateString('sv-SE', { year: 'numeric', month: 'long', day: 'numeric' })}${!died && age != null ? ` (${age} år)` : ''}` : '',
-    died ? `Död ${died.toLocaleDateString('sv-SE', { year: 'numeric', month: 'long', day: 'numeric' })}${age != null ? ` (${age} år)` : ''}` : '',
+    born ? `Född ${born.toLocaleDateString(LOCALE, { year: 'numeric', month: 'long', day: 'numeric' })}${!died && age != null ? ` (${age} år)` : ''}` : '',
+    died ? `Död ${died.toLocaleDateString(LOCALE, { year: 'numeric', month: 'long', day: 'numeric' })}${age != null ? ` (${age} år)` : ''}` : '',
     (p && p.placeOfBirth) || (jp && jp.ProductionLocations && jp.ProductionLocations[0]) || '',
   ].filter(Boolean);
   const bio = (p && p.biography) || (jp && jp.Overview) || '';

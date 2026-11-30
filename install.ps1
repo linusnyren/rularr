@@ -15,6 +15,10 @@ function Install-Rularr {
   $RularrImage = if ($env:RULARR_IMAGE) { $env:RULARR_IMAGE } else { "ghcr.io/$Owner/rularr:latest" }
   $Port = if ($env:INSTALLER_PORT) { $env:INSTALLER_PORT } else { '8590' }
 
+  # språk: svenska om Windows är på svenska, annars engelska
+  $Loc = if ($env:RULARR_LANG) { $env:RULARR_LANG } else { (Get-Culture).Name }
+  $Sv = $Loc -like 'sv*'
+  function M($s, $e) { if ($Sv) { $s } else { $e } }
   function Say($t) { Write-Host "  $t" }
   function Bold($t) { Write-Host $t -ForegroundColor White }
   function Fail($t) { Write-Host "x $t" -ForegroundColor Red; throw 'RularrAvbrott' }
@@ -34,48 +38,48 @@ function Install-Rularr {
 
   # ------------------------------------------------------------ Docker Desktop
   if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    Bold 'Docker Desktop behövs men är inte installerat.'
-    if ((Get-Command winget -ErrorAction SilentlyContinue) -and ((Ask 'Installera Docker Desktop nu? (j/n)' 'j') -eq 'j')) {
+    Bold (M 'Docker Desktop behövs men är inte installerat.' 'Docker Desktop is required but not installed.')
+    if ((Get-Command winget -ErrorAction SilentlyContinue) -and ((Ask (M 'Installera Docker Desktop nu? (j/n)' 'Install Docker Desktop now? (y/n)') (M 'j' 'y')) -match '^[jy]')) {
       winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
       Write-Host ''
-      Bold 'Docker Desktop är installerat.'
-      Say 'Starta om datorn om Windows ber om det, öppna Docker Desktop och godkänn villkoren.'
-      Say 'Kör sedan samma kommando igen:'
+      Bold (M 'Docker Desktop är installerat.' 'Docker Desktop is installed.')
+      Say (M 'Starta om datorn om Windows ber om det, öppna Docker Desktop och godkänn villkoren.' 'Restart the computer if Windows asks you to, open Docker Desktop and accept the terms.')
+      Say (M 'Kör sedan samma kommando igen:' 'Then run the same command again:')
       Say 'irm https://raw.githubusercontent.com/linusnyren/rularr/main/install.ps1 | iex'
       return
     }
-    Fail 'Installera Docker Desktop från https://www.docker.com/products/docker-desktop/ och kör kommandot igen.'
+    Fail (M 'Installera Docker Desktop från https://www.docker.com/products/docker-desktop/ och kör kommandot igen.' 'Install Docker Desktop from https://www.docker.com/products/docker-desktop/ and run the command again.')
   }
   if (-not (Test-DockerRunning)) {
     $exe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
     if (Test-Path $exe) {
-      Say 'Startar Docker Desktop …'
+      Say (M 'Startar Docker Desktop …' 'Starting Docker Desktop …')
       Start-Process $exe
       $deadline = (Get-Date).AddMinutes(3)
       while (-not (Test-DockerRunning) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
     }
-    if (-not (Test-DockerRunning)) { Fail 'Docker Desktop kör inte. Starta det (vänta tills valen i fönstret är gröna) och kör kommandot igen.' }
+    if (-not (Test-DockerRunning)) { Fail (M 'Docker Desktop kör inte. Starta det (vänta tills valen i fönstret är gröna) och kör kommandot igen.' "Docker Desktop isn't running. Start it (wait until it says it's running) and run the command again.") }
   }
   $osType = docker info --format '{{.OSType}}' 2>$null
-  if ($osType -ne 'linux') { Fail 'Docker Desktop kör Windows-containrar. Högerklicka på Docker-ikonen och välj "Switch to Linux containers", kör sedan igen.' }
+  if ($osType -ne 'linux') { Fail (M 'Docker Desktop kör Windows-containrar. Högerklicka på Docker-ikonen och välj "Switch to Linux containers", kör sedan igen.' 'Docker Desktop is running Windows containers. Right-click the Docker icon, choose "Switch to Linux containers" and run again.') }
   $null = docker compose version 2>$null
-  if ($LASTEXITCODE -ne 0) { Fail 'Docker Compose saknas – uppdatera Docker Desktop.' }
-  Say ("Docker " + (docker version --format '{{.Server.Version}}' 2>$null) + " med Compose")
+  if ($LASTEXITCODE -ne 0) { Fail (M 'Docker Compose saknas – uppdatera Docker Desktop.' 'Docker Compose is missing – update Docker Desktop.') }
+  Say ("Docker " + (docker version --format '{{.Server.Version}}' 2>$null) + (M ' med Compose' ' with Compose'))
 
   # ------------------------------------------------------------ mappar och läge
-  $dir = if ($env:RULARR_DIR) { $env:RULARR_DIR } else { Ask 'Installationsmapp (inställningar och docker-compose.yml)' (Join-Path $env:USERPROFILE 'rularr') }
+  $dir = if ($env:RULARR_DIR) { $env:RULARR_DIR } else { Ask (M 'Installationsmapp (inställningar och docker-compose.yml)' 'Install folder (settings and docker-compose.yml)') (Join-Path $env:USERPROFILE 'rularr') }
   $dir = [System.IO.Path]::GetFullPath($dir)
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  Say "Installerar i $dir"
+  Say ((M 'Installerar i ' 'Installing in ') + $dir)
   $mediaDefault = if ($env:RULARR_MEDIA_DIR) { $env:RULARR_MEDIA_DIR } else { Join-Path $env:USERPROFILE 'Media' }
 
   $mode = $env:RULARR_MODE
   if (-not $mode) {
     Write-Host ''
-    Bold 'Hur vill du installera?'
-    Say '1) I webbläsaren – en guide som visar allt steg för steg (rekommenderas)'
-    Say '2) Här i PowerShell'
-    $mode = if ((Ask 'Välj' '1') -eq '2') { 'cli' } else { 'web' }
+    Bold (M 'Hur vill du installera?' 'How do you want to install?')
+    Say (M '1) I webbläsaren – en guide som visar allt steg för steg (rekommenderas)' '1) In the browser – a guide that shows everything step by step (recommended)')
+    Say (M '2) Här i PowerShell' '2) Here in PowerShell')
+    $mode = if ((Ask (M 'Välj' 'Choose') '1') -eq '2') { 'cli' } else { 'web' }
   }
 
   # datorns adress i hemnätet (för länkarna i slutet) och tidszon
@@ -99,14 +103,14 @@ function Install-Rularr {
   }
 
   docker pull -q $InstallerImage 2>$null | Out-Null
-  if ($LASTEXITCODE -ne 0) { Say "(kunde inte hämta $InstallerImage – använder lokal version om den finns)" }
+  if ($LASTEXITCODE -ne 0) { Say ((M '(kunde inte hämta ' "(couldn't download ") + $InstallerImage + (M ' – använder lokal version om den finns)' ' – using a local copy if there is one)')) }
 
   # installationsmappen monteras på /rularr; installern får veta datorns sökväg (C:/Users/…) separat
   $hostDir = $dir -replace '\\', '/'
   $dockerArgs = @('run', '--rm', '--name', 'rularr-installer',
     '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', "${dir}:/rularr",
     '-e', 'RULARR_DIR=/rularr', '-e', "RULARR_HOST_DIR=$hostDir", '-e', 'RULARR_HOST_OS=windows',
-    '-e', "RULARR_MEDIA_DIR=$($mediaDefault -replace '\\', '/')", '-e', "RULARR_HOST=$hostIp", '-e', "TZ=$tz", '-e', "RULARR_IMAGE=$RularrImage")
+    '-e', "RULARR_MEDIA_DIR=$($mediaDefault -replace '\\', '/')", '-e', "RULARR_HOST=$hostIp", '-e', "TZ=$tz", '-e', "RULARR_IMAGE=$RularrImage", '-e', "RULARR_LANG=$Loc")
   # för den som redan har tjänster på standardportarna, eller vill ha flera installationer
   if ($env:RULARR_PORT_OFFSET) { $dockerArgs += @('-e', "RULARR_PORT_OFFSET=$($env:RULARR_PORT_OFFSET)") }
   if ($env:RULARR_PROJECT) { $dockerArgs += @('-e', "RULARR_PROJECT=$($env:RULARR_PROJECT)") }
@@ -117,13 +121,13 @@ function Install-Rularr {
     docker @dockerArgs $tty $InstallerImage cli
   } else {
     $url = "http://localhost:$Port"
-    Bold "Guiden öppnas i webbläsaren: $url"
-    Say '(stäng det här fönstret, eller tryck Ctrl+C, när installationen är klar)'
+    Bold ((M 'Guiden öppnas i webbläsaren: ' 'The guide opens in your browser: ') + $url)
+    Say (M '(stäng det här fönstret, eller tryck Ctrl+C, när installationen är klar)' '(close this window, or press Ctrl+C, when the installation is done)')
     Start-Job -ScriptBlock { param($u) Start-Sleep -Seconds 3; Start-Process $u } -ArgumentList $url | Out-Null
     docker @dockerArgs -p "${Port}:8590" $InstallerImage web
   }
   Write-Host ''
-  Say "Tips: når du inte Rularr från mobilen? Tillåt Docker Desktop i Windows-brandväggen (privata nätverk)."
+  Say (M 'Tips: når du inte Rularr från mobilen? Tillåt Docker Desktop i Windows-brandväggen (privata nätverk).' "Tip: can't reach Rularr from your phone? Allow Docker Desktop in Windows Firewall (private networks).")
 }
 
 try { Install-Rularr } catch { if ($_.Exception.Message -ne 'RularrAvbrott') { Write-Host "x $($_.Exception.Message)" -ForegroundColor Red } }

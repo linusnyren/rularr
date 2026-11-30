@@ -18,5 +18,13 @@ Or run directly with Node 22: `DATA_DIR=./data node server.js`.
 
 ## Translations
 
-The interface is in Swedish. If you'd like to add English or another language, open an issue first so we can agree
-on the approach (a small `i18n` table in `public/`).
+The interface is written in Swedish and translated at display time by a small engine (`public/i18n.js`) using a
+dictionary keyed by the Swedish text: `public/i18n-en.js` for the app and `installer/web/i18n-en.js` for the
+installer (also used by its terminal mode).
+
+- `exact` – whole texts: `'Spela på tv': 'Play on TV'`
+- `patterns` – texts with variable parts: `['{0} säsonger', '{0} seasons']` (captured parts are translated too)
+
+To add a language, copy `i18n-en.js` to e.g. `i18n-de.js`, translate the values, load it in `index.html` and add the
+code to `SUPPORTED` in `i18n.js`. To find untranslated text, switch the language in the user menu and look for
+Swedish – or grep for `å|ä|ö`. New UI text should be added to the dictionaries in the same pull request.

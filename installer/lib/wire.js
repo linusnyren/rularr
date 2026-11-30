@@ -48,6 +48,10 @@ module.exports = async function wire(a, ctx, log) {
   const { dir, qbHost, on, base } = ctx;
   const readConfig = ctx.readConfig || ((id, rel) => fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8')); // base(id) → http://<värd>:<port>
   const user = a.username, pass = a.password, qbPass = a.qbitPassword || a.password;
+  // språk och land för metadata, bibliotek och undertexter – följer användarens språk
+  const sv = a.lang !== 'en';
+  const region = String(a.region || (sv ? 'SE' : 'US')).toUpperCase();
+  const metaLang = sv ? 'sv' : 'en';
   const result = { done: [], manual: [] };
   // varje steg får tre försök – tjänster som precis startat svarar ibland ofullständigt
   const step = async (title, fn) => {
@@ -71,7 +75,7 @@ module.exports = async function wire(a, ctx, log) {
     const pub = (await http(J + '/System/Info/Public')).json;
     if (!pub.StartupWizardCompleted) {
       const H = { Authorization: JF_AUTH };
-      await http(J + '/Startup/Configuration', { method: 'POST', headers: H, body: { UICulture: 'sv', MetadataCountryCode: 'SE', PreferredMetadataLanguage: 'sv' } });
+      await http(J + '/Startup/Configuration', { method: 'POST', headers: H, body: { UICulture: sv ? 'sv' : 'en-US', MetadataCountryCode: region, PreferredMetadataLanguage: metaLang } });
       await http(J + '/Startup/User', { headers: H });
       await http(J + '/Startup/User', { method: 'POST', headers: H, body: { Name: user, Password: pass } });
       await http(J + '/Startup/RemoteAccess', { method: 'POST', headers: H, body: { EnableRemoteAccess: true, EnableAutomaticPortMapping: false } });
@@ -82,10 +86,10 @@ module.exports = async function wire(a, ctx, log) {
     jfToken = auth.AccessToken;
     const H = { Authorization: `${JF_AUTH}, Token="${jfToken}"` };
     const existing = (await http(J + '/Library/VirtualFolders', { headers: H })).json.map(f => f.Name);
-    for (const [name, type, p] of [['Filmer', 'movies', '/data/media/movies'], ['Serier', 'tvshows', '/data/media/tv']]) {
+    for (const [name, type, p] of [[sv ? 'Filmer' : 'Movies', 'movies', '/data/media/movies'], [sv ? 'Serier' : 'Shows', 'tvshows', '/data/media/tv']]) {
       if (existing.includes(name)) continue;
       await http(`${J}/Library/VirtualFolders?${new URLSearchParams({ name, collectionType: type, paths: p, refreshLibrary: 'true' })}`, {
-        method: 'POST', headers: H, body: { LibraryOptions: { PreferredMetadataLanguage: 'sv', MetadataCountryCode: 'SE', EnableRealtimeMonitor: true, PathInfos: [{ Path: p }] } },
+        method: 'POST', headers: H, body: { LibraryOptions: { PreferredMetadataLanguage: metaLang, MetadataCountryCode: region, EnableRealtimeMonitor: true, PathInfos: [{ Path: p }] } },
       });
     }
     // API-nyckel åt Radarr/Sonarr så att de kan be Jellyfin uppdatera biblioteket efter en import
@@ -224,7 +228,7 @@ module.exports = async function wire(a, ctx, log) {
 
   // ---------- Bazarr ----------
   if (on('bazarr') && keys.bazarr) {
-    await step('Bazarr: koppla Radarr/Sonarr, svenska och engelska undertexter', async () => {
+    await step(sv ? 'Bazarr: koppla Radarr/Sonarr, svenska och engelska undertexter' : 'Bazarr: koppla Radarr/Sonarr, engelska undertexter', async () => {
       const B = base('bazarr') + '/api';
       const H = { 'X-API-KEY': keys.bazarr };
       await waitFor(B + '/system/status', log, 'Bazarr', { ok: r => r.status !== 502 && r.status !== 503 });
@@ -232,9 +236,11 @@ module.exports = async function wire(a, ctx, log) {
       const add = (k, v) => form.append(k, String(v));
       if (on('radarr') && keys.radarr) { add('settings-general-use_radarr', 'true'); add('settings-radarr-ip', 'radarr'); add('settings-radarr-port', 7878); add('settings-radarr-apikey', keys.radarr); add('settings-radarr-base_url', '/'); }
       if (on('sonarr') && keys.sonarr) { add('settings-general-use_sonarr', 'true'); add('settings-sonarr-ip', 'sonarr'); add('settings-sonarr-port', 8989); add('settings-sonarr-apikey', keys.sonarr); add('settings-sonarr-base_url', '/'); }
-      add('languages-enabled', 'sv'); add('languages-enabled', 'en');
-      add('languages-profiles', JSON.stringify([{ profileId: 1, name: 'Svenska', cutoff: null, originalFormat: false, mustContain: [], mustNotContain: [], tag: null,
-        items: [{ id: 1, language: 'sv', audio_exclude: 'False', audio_only_include: 'False', hi: 'False', forced: 'False' }, { id: 2, language: 'en', audio_exclude: 'False', audio_only_include: 'False', hi: 'False', forced: 'False' }] }]));
+      // svenska användare: svenska och engelska undertexter; övriga: engelska
+      const subLangs = sv ? ['sv', 'en'] : ['en'];
+      subLangs.forEach(l => add('languages-enabled', l));
+      add('languages-profiles', JSON.stringify([{ profileId: 1, name: sv ? 'Svenska' : 'English', cutoff: null, originalFormat: false, mustContain: [], mustNotContain: [], tag: null,
+        items: subLangs.map((language, i) => ({ id: i + 1, language, audio_exclude: 'False', audio_only_include: 'False', hi: 'False', forced: 'False' })) }]));
       for (const t of ['serie', 'movie']) { add(`settings-general-${t}_default_enabled`, 'true'); add(`settings-general-${t}_default_profile`, 1); }
       for (const p of ['opensubtitlescom', 'subtitlecat', 'yifysubtitles']) add('settings-general-enabled_providers', p);
       add('settings-general-ignore_pgs_subs', 'true');

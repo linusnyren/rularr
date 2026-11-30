@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **English** everywhere – app, admin, installer (web and terminal) and install scripts. Picked from the browser/computer
+  language, changeable per user; dates and numbers follow it, Seerr content comes in that language, and the installer
+  configures Jellyfin metadata, library names and Bazarr subtitle languages to match
 - Installer: public indexers added automatically (tested in parallel, only working ones kept) and a step for private
   indexers such as TorrentLeech/IPTorrents with the fields each one needs (list generated from Prowlarr's definitions,
   `installer/tools/gen-indexers.js`); failed logins are saved disabled and reported
