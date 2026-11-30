@@ -87,6 +87,8 @@ function streams() {
 }
 
 let polls = 0;
+// the same cookie the real Rularr sets (server.js createSession) – the app must keep it across restarts
+const COOKIE = 'mh_sid=mock; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000';
 const signedIn = req => /mh_sid=mock/.test(req.headers.cookie || '');
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
 
@@ -190,7 +192,7 @@ http.createServer((req, res) => {
   if (p === '/api/tv/pair' && req.method === 'POST') { polls = 0; return json(res, 200, { pairId: 'a'.repeat(32), code: '482913', expiresIn: 600 }); }
   if (p.startsWith('/api/tv/pair/')) {
     if (++polls < 4) return json(res, 202, { pending: true });
-    return json(res, 200, me(), { 'Set-Cookie': 'mh_sid=mock; Path=/; HttpOnly' });
+    return json(res, 200, me(), { 'Set-Cookie': COOKIE });
   }
   if (p === '/api/login' && req.method === 'POST') {
     // demo account for App Review: demo / demo
@@ -198,7 +200,7 @@ http.createServer((req, res) => {
     req.on('data', c => { body += c; if (body.length > 1e4) req.destroy(); });
     req.on('end', () => {
       let b = {}; try { b = JSON.parse(body); } catch {}
-      if (String(b.username).toLowerCase() === 'demo' && b.password === 'demo') return json(res, 200, me(), { 'Set-Cookie': 'mh_sid=mock; Path=/; HttpOnly' });
+      if (String(b.username).toLowerCase() === 'demo' && b.password === 'demo') return json(res, 200, me(), { 'Set-Cookie': COOKIE });
       json(res, 401, { error: 'Wrong username or password (the demo account is demo / demo)' });
     });
     return;
@@ -214,6 +216,18 @@ http.createServer((req, res) => {
   if (/^\/api\/seerr\/person\/\d+$/.test(p)) return json(res, 200, { name: 'Alva Lindqvist', biography: 'A fictional actor from the mock server.' });
   if (/^\/api\/seerr\/person\/\d+\/combined_credits$/.test(p)) return json(res, 200, { cast: [] });
   if (p === '/api/seerr/request') return json(res, 200, { id: 1 });
+  if (p === '/api/seerr/requests') {
+    // one of each: on its way (progress + time left), waiting for approval, looking for it, ready to watch
+    const eta = new Date(Date.now() + 23 * 60e3).toISOString();
+    const r = (id, status, mstatus, title, type, extra = {}) => ({ id, status, type, createdAt: new Date().toISOString(),
+      media: { tmdbId: 500 + id, status: mstatus, downloadStatus: [], ...extra }, title, year: '2024', posterPath: null });
+    return json(res, 200, { pageInfo: { results: 4 }, results: [
+      r(1, 2, 3, 'Ocean Clock', 'movie', { downloadStatus: [{ title: 'Ocean.Clock.2024.2160p', size: 30e9, sizeLeft: 16.5e9, timeLeft: '00:23:00', estimatedCompletionTime: eta }] }),
+      r(2, 1, 2, 'The Lantern Year', 'movie'),
+      r(3, 2, 3, 'Small Hours', 'tv'),
+      r(4, 5, 5, 'Northern Lights', 'movie', { jellyfinMediaId: 'm1' }),
+    ] });
+  }
   let m;
   if ((m = req.url.match(/^\/peer\/(\w+)\/jf(\/[^?]*)/))) return jellyfin(req, res, m[2], q, m[1]);
   if ((m = req.url.match(/^\/jf(\/[^?]*)/))) return jellyfin(req, res, m[1], q, null);

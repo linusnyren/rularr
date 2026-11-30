@@ -66,7 +66,7 @@ const abs = (u, base) => new URL(u, base).toString();
 async function setup() {
   for (let i = 0; ; i++) {
     try { const r = await fetch(JF + '/System/Info/Public'); if (r.ok) break; } catch {}
-    if (i > 90) throw new Error('Jellyfin did not start');
+    if (i > 180) throw new Error('Jellyfin did not start');
     await sleep(2000);
   }
   // Jellyfin answers 503 for a while after start ("still starting")

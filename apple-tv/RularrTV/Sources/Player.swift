@@ -30,6 +30,7 @@ final class Playback: ObservableObject {
     private let legible = LegibleCounter()
     private var probeTask: Task<Void, Never>?
     private var stage = "start"
+    private var legibleGroup: AVMediaSelectionGroup?
 
     init(api: API, me: Me) {
         self.api = api; self.me = me
@@ -48,7 +49,16 @@ final class Playback: ObservableObject {
             var it = try await api.item(start.Id, userId: me.userId, peer: start.peer)
             if it.isSeries, let next = try await nextEpisode(series: it) { it = next }
             item = it
-            let ticks = fromBeginning ? 0 : (it.resumeTicks < (it.RunTimeTicks ?? 0) * 95 / 100 ? it.resumeTicks : 0)
+            var ticks = fromBeginning ? 0 : (it.resumeTicks < (it.RunTimeTicks ?? 0) * 95 / 100 ? it.resumeTicks : 0)
+            // UI tests against a real library: start at a given second, with a given subtitle (e.g. PGS → burned in)
+            let d = UserDefaults.standard
+            if let s = d.object(forKey: "rularr.autoplayStart") as? String, let sec = Double(s) { ticks = Int64(sec * 10_000_000) }
+            if let s = d.object(forKey: "rularr.autoplaySubtitle") as? String, let idx = Int(s) {
+                subIndex = idx >= 0 ? idx : nil
+                audioIndex = preferredAudio(it)
+                try await load(it, startTicks: ticks, keepChoices: true)
+                return
+            }
             try await load(it, startTicks: ticks)
         } catch { self.error = error.localizedDescription }
     }
@@ -182,15 +192,20 @@ final class Playback: ObservableObject {
         let buffered = it.loadedTimeRanges.map { $0.timeRangeValue }.map { CMTimeGetSeconds(CMTimeRangeGetEnd($0)) }.max() ?? 0
         let logErr = it.errorLog()?.events.last.map { "\($0.errorStatusCode) \($0.errorComment ?? "")" } ?? ""
         let err = (it.error.map { "\(($0 as NSError).code) \($0.localizedDescription)" } ?? error ?? logErr).replacingOccurrences(of: "|", with: "/")
-        probe = "\(status)|t=\(String(format: "%.1f", player.currentTime().seconds))|video=\(Int(size.width))x\(Int(size.height))" +
+        let sel = legibleGroup.flatMap { it.currentMediaSelection.selectedMediaOption(in: $0)?.displayName } ?? "none"
+        let subs = "sel=\(sel.replacingOccurrences(of: "|", with: "/"))|opts=\(legibleGroup?.options.count ?? -1)"
+        probe = "\(status)|\(subs)|t=\(String(format: "%.1f", player.currentTime().seconds))|video=\(Int(size.width))x\(Int(size.height))" +
                 "|audio=\(audio ? "yes" : "no")|cues=\(legible.count)|hevc=\(hevc)|stage=\(stage)|ctl=\(control)\(waiting.isEmpty ? "" : ":" + waiting)" +
                 "|buf=\(String(format: "%.1f", buffered))|text=\(legible.last)|err=\(err)"
     }
 
     private var ticks: Int64 { Int64(max(0, player.currentTime().seconds) * 10_000_000) }
 
+    /// UI tests (-rularr.noReporting YES): play without telling Jellyfin – nothing lands in Continue watching
+    private static let reporting = !UserDefaults.standard.bool(forKey: "rularr.noReporting")
+
     private func report(_ kind: String, ticks t: Int64? = nil) async {
-        guard let it = item else { return }
+        guard Self.reporting, let it = item else { return }
         await api.fire("\(jf)/Sessions/Playing\(kind)", body: [
             "ItemId": it.Id, "MediaSourceId": mediaSourceId, "PlaySessionId": playSessionId,
             "PositionTicks": t ?? ticks, "IsPaused": player.rate == 0, "CanSeek": true,
@@ -241,6 +256,7 @@ final class Playback: ObservableObject {
     /// Turn on the chosen subtitle explicitly – AVPlayer doesn't always auto-select an HLS rendition marked DEFAULT/FORCED
     private func selectSubtitle(_ asset: AVURLAsset, _ playerItem: AVPlayerItem, stream: MediaStream?) async {
         guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return }
+        legibleGroup = group
         // Rularr marks the chosen rendition DEFAULT+FORCED for the Apple TV, so forced ones must not be filtered out
         let opts = group.options
         func lang(_ s: String?) -> String? {
@@ -382,7 +398,9 @@ enum DeviceProfile {
     }()
 
     static func current(burnImageSubtitles: Bool) -> [String: Any] {
-        var p = (all[Hardware.current.hevc ? "4k" : "hd"] as? [String: Any]) ?? [:]
+        // UI tests can pin the variant (-rularr.profile 4k): e.g. remux only, so a real server isn't asked to transcode
+        let pinned = UserDefaults.standard.string(forKey: "rularr.profile")
+        var p = (all[pinned ?? (Hardware.current.hevc ? "4k" : "hd")] as? [String: Any]) ?? [:]
         if burnImageSubtitles, let subs = p["SubtitleProfiles"] as? [[String: Any]] {
             // the user picked a PGS/DVD subtitle: burn it into the picture (the Apple TV can't draw image subtitles)
             p["SubtitleProfiles"] = subs.map { s -> [String: Any] in

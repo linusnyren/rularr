@@ -68,3 +68,12 @@
 "Subtitles" = "Undertexter";
 "Off" = "Av";
 "%@ (burned in)" = "%@ (inbränd)";
+"Your requests" = "Dina beställningar";
+"Ready to watch" = "Klar att se";
+"Partly available" = "Delvis tillgänglig";
+"Declined" = "Nekad";
+"Failed" = "Misslyckades";
+"Waiting for approval" = "Väntar på godkännande";
+"Looking for it" = "Letar";
+"On its way" = "På väg";
+"%@ left" = "%@ kvar";

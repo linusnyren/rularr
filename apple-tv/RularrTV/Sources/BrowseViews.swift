@@ -139,6 +139,7 @@ struct DiscoverView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
+                    RequestsRow()
                     ForEach(lists, id: \.0) { title, items in Row(title: L(title)) { ForEach(items) { SeerrCard(item: $0) } } }
                 }
                 .padding(.vertical, 40)
@@ -169,6 +170,7 @@ struct SeerrDetailView: View {
     @State private var status: Int?
     @State private var message = ""
     @State private var ratings: Ratings?
+    @State private var myRequest: MediaRequest?
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -180,6 +182,9 @@ struct SeerrDetailView: View {
                 Text(facts).foregroundStyle(.secondary)
                 RatingsView(ratings: ratings, tmdb: d["voteAverage"] as? Double)
                 Text(d["overview"] as? String ?? "").lineLimit(5).frame(width: 1000, alignment: .leading)
+                if let r = myRequest, r.phase != .ready {
+                    RequestStatus(request: r).frame(width: 520)
+                }
                 HStack(spacing: 24) {
                     if let s = status, s >= 5 {
                         Label(L("In the library"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -194,6 +199,18 @@ struct SeerrDetailView: View {
             .padding(90)
         }
         .task { await load() }
+        .task { await followRequest() }
+    }
+
+    /// my request for this title, refreshed while the page is open
+    private func followRequest() async {
+        guard let api = model.api, model.seerr else { return }
+        while !Task.isCancelled {
+            if let p: RequestPage = try? await api.get("/api/seerr/requests?mine=1&take=50") {
+                myRequest = p.results.first { $0.media.tmdbId == tmdbId && $0.type == type }
+            }
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+        }
     }
 
     private var facts: String {
@@ -219,6 +236,9 @@ struct SeerrDetailView: View {
         do {
             _ = try await api.data("/api/seerr/request", method: "POST", body: ["mediaType": type, "mediaId": tmdbId])
             status = 2
+            if let p: RequestPage = try? await api.get("/api/seerr/requests?mine=1&take=50") {
+                myRequest = p.results.first { $0.media.tmdbId == tmdbId && $0.type == type }
+            }
             message = L("Requested – it will show up in the library when it's ready")
         } catch { message = error.localizedDescription }
     }

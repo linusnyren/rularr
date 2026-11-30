@@ -14,6 +14,8 @@ final class AppModel: ObservableObject {
     @Published var checking = true
     /// The server couldn't be reached at start (not the same as being signed out)
     @Published var unreachable: String?
+    /// why the last start didn't sign in by itself (UI tests' probe)
+    var restoreResult = ""
 
     private let serverKey = "rularr.server"
 
@@ -49,8 +51,10 @@ final class AppModel: ObservableObject {
             let m: Me = try await api.get("/api/me")
             signedIn(m)
         } catch let e as APIError where e.status == 401 || e.status == 403 {
+            restoreResult = "server \(e.status) (session: \(SessionStore.lastRestore), cookies: \((HTTPCookieStorage.shared.cookies(for: api.baseURL) ?? []).map(\.name).joined(separator: ",")))"
             SessionStore.clear(for: api.baseURL)                 // signed out on the server – show the sign-in code
         } catch {
+            restoreResult = "network: \(error.localizedDescription)"
             unreachable = error.localizedDescription              // offline, server restarting … – offer to retry
         }
     }

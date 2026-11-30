@@ -33,6 +33,8 @@ struct Root: View {
                 MainView()
             }
         }
+        // UI tests against a real library: the titles to play, or why there are none (on top of every screen)
+        .overlay { if LiveCasesProbe.enabled { LiveCasesProbe() } }
     }
 }
 
