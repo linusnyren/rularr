@@ -7,20 +7,36 @@ const ADULT = /^(18|R18|X|XXX|NC-17|AO|DE-18|FSK-18|FR-18)$/i;
 const KINDS = { backdrop: 'Backdrop', logo: 'Logo', poster: 'Primary' };
 const WIDTH = { backdrop: 1920, logo: 800, poster: 300 };
 
-function isLan(req) {
-  const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip);
+const dns = require('node:dns').promises;
+const clientIp = req => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+const privateIp = ip => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip);
+
+// Visiting your own public domain from home (e.g. a home-screen app saved from https://your.domain) loops back through
+// the router, so the request arrives from your *public* IP. If that IP is what the public domain points at, the
+// visitor is on the home network too.
+let homeIp = { host: '', ips: [], t: 0 };
+async function homeIps(host) {
+  if (!host) return [];
+  if (homeIp.host !== host || Date.now() - homeIp.t > 10 * 60e3) {
+    try { homeIp = { host, ips: (await dns.lookup(host, { all: true })).map(a => a.address), t: Date.now() }; }
+    catch { homeIp = { host, ips: [], t: Date.now() }; }
+  }
+  return homeIp.ips;
+}
+async function isLan(req, publicHost) {
+  const ip = clientIp(req);
+  return privateIp(ip) || (await homeIps(publicHost)).includes(ip);
 }
 
 module.exports = function createShowcase({ CFG, jfAdmin, send }) {
   let cache = { t: 0, data: null };
   let allowed = new Set();
 
-  const enabledFor = req => {
+  const enabledFor = async req => {
     const mode = String(CFG.loginShowcase || 'lan').toLowerCase();
     if (!CFG.jellyfinKey || /^(av|off|nej|false|0)$/.test(mode)) return false;
     if (/^(alltid|always|on|ja|true|1)$/.test(mode)) return true;
-    return isLan(req);
+    return isLan(req, CFG.publicHost);
   };
 
   async function build() {
@@ -49,7 +65,7 @@ module.exports = function createShowcase({ CFG, jfAdmin, send }) {
   }
 
   async function handle(req, res, p) {
-    if (!enabledFor(req)) return send(res, 200, { enabled: false });
+    if (!(await enabledFor(req))) return send(res, 200, { enabled: false });
     if (p === '/api/showcase') {
       if (!cache.data || Date.now() - cache.t > 30 * 60e3) {
         try { cache = { t: Date.now(), data: await build() }; }
