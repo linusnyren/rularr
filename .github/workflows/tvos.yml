@@ -50,6 +50,10 @@ jobs:
           print(sorted(os.listdir('shots')))
           PY
           cp mock.log shots/ || true
+      - name: Check that playback fetched the video and the subtitles
+        run: |
+          grep -q "seg0.m4s" mock.log || { echo "::error::video segments were never requested"; exit 1; }
+          grep -q "subs.vtt" mock.log || { echo "::error::the subtitle rendition was never requested"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

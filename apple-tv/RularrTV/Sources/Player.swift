@@ -148,13 +148,14 @@ final class Playback: ObservableObject {
     /// Turn on the chosen subtitle explicitly – AVPlayer doesn't always auto-select an HLS rendition marked DEFAULT/FORCED
     private func selectSubtitle(_ asset: AVURLAsset, _ playerItem: AVPlayerItem, stream: MediaStream?) async {
         guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return }
-        let opts = group.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+        // Rularr marks the chosen rendition DEFAULT+FORCED for the Apple TV, so forced ones must not be filtered out
+        let opts = group.options
         func lang(_ s: String?) -> String? {
             guard let s, !s.isEmpty else { return nil }
             return Locale(identifier: s).language.languageCode?.identifier(.alpha2) ?? s
         }
         let want = lang(stream?.Language)
-        let pick = group.defaultOption.flatMap { d in opts.contains(d) ? d : nil }
+        let pick = group.defaultOption
             ?? opts.first { $0.displayName == stream?.DisplayTitle }
             ?? opts.first { want != nil && lang($0.extendedLanguageTag) == want }
             ?? opts.first
