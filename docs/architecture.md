@@ -18,6 +18,9 @@ TV (AirPlay/DLNA) ──fetches stream──────▶│
 | `cast.js` | DLNA discovery (SSDP) and control (UPnP AV), Apple TV via Home Assistant, server-side progress reporting |
 | `subprep.js` | Background extraction of embedded subtitles |
 | `fed.js` | Library sharing between Rularr servers: identity and certificate, invites, pinned TLS, restricted Jellyfin users per remote person, `/fed/v1` API and the `/peer/<id>/jf` proxy |
+| `tv.js` | Sign-in on a TV with a code approved on the phone (Jellyfin Quick Connect) |
+| `mdns.js` | Bonjour announcement (`_rularr._tcp`) so the Apple TV app finds the server |
+| `apple-tv/` | The tvOS app (SwiftUI): `Sources/` – API client, views, AVPlayer playback; `project.yml` for XcodeGen |
 | `upnp.js` | Router: public IP and automatic port opening (UPnP IGD, NAT-PMP) |
 | `ratings.js` | IMDb ratings (daily dataset, typed arrays + binary search) and Rotten Tomatoes via Seerr |
 | `showcase.js` | Library showcase on the sign-in page |

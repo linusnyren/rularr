@@ -53,6 +53,7 @@ In the wizard you choose:
 | Folders | Where your media and downloads live |
 | Account | One username + password used for Jellyfin, qBittorrent and Seerr – and therefore Rularr |
 | VPN | Optional: route all torrent traffic through WireGuard (Mullvad, Proton, NordVPN, IVPN, Surfshark … via gluetun) |
+| Friends | Optional: paste invite codes (`rularr1:…`) from friends who run Rularr – their libraries are joined at the end of the installation ([sharing.md](sharing.md)) |
 | Indexers | Public indexers added automatically (on by default), plus any private ones you have an account with – search among all ~550 private torrent indexers Prowlarr supports and fill in what they need (username/password, API key, passkey or cookie) |
 
 Then the installer writes `docker-compose.yml` and `.env`, starts everything and connects the services
@@ -75,6 +76,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /opt/rularr:/opt
   "password": "a-long-password",
   "timezone": "Europe/Stockholm",
   "services": { "flaresolverr": true },
+  "friends": ["rularr1:…"],
   "vpn": { "enabled": false }
 }
 ```

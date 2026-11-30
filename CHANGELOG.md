@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Apple TV app** (`apple-tv/`, SwiftUI): home, library incl. friends' libraries, search, discover and request,
+  details with ratings, seasons, cast and similar, person pages, and AVPlayer playback with Dolby Vision, Atmos,
+  subtitles, resume and next episode. Built and launched in the tvOS simulator by CI. See [docs/apple-tv.md](docs/apple-tv.md)
+- **Sign in on a TV with a code** approved in Rularr on the phone (Jellyfin Quick Connect) – web app user menu
+  *Sign in on TV*
+- Rularr announces itself on the home network (Bonjour, `_rularr._tcp`)
+- Installer: optional **Friends** step – paste invite codes and friends' libraries are joined at the end
+- Friends' streams also work for players without the session cookie (Apple TV app, AirPlay)
+- README rewritten around what you can do
+
 ## 2.2.0 – 2026-11-30
 
 ### Share libraries with friends

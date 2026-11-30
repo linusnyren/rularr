@@ -1,0 +1,59 @@
+# Apple TV app
+
+A native tvOS app for Rularr, built for the remote: browse, search, request and play – with Apple's own player, so
+Dolby Vision, Dolby Atmos and subtitles work exactly as in Apple's apps. Settings for the server and the stack stay
+in the web app, where a keyboard makes sense.
+
+## What it does
+
+| | |
+|---|---|
+| **Home** | Hero banner, *Continue watching* (plays straight away), *New in the library*, a row per friend sharing with you, *Trending* |
+| **Library** | Movies and series as a poster grid, your friends' shared libraries as extra tabs, sort by added/A–Z/rating/newest |
+| **Search** | Your library, your friends' libraries and everything requestable – in one search |
+| **Discover** | Trending, popular and upcoming from Seerr – request with one click |
+| **Details** | Backdrop and logo, IMDb/Rotten Tomatoes ratings, resume/from the beginning, watched, favourite, seasons and episodes, cast, similar titles |
+| **People** | What an actor is in – in your library and elsewhere (requestable) |
+| **Player** | AVPlayer: Dolby Vision, HDR10+, Atmos, Apple Lossless, subtitles in your language, resume, progress synced with Jellyfin, next episode automatically |
+
+Language follows the Apple TV (English or Swedish).
+
+## Signing in – no typing
+
+1. Open the app. It finds Rularr on your home network by itself (Bonjour). Not found? Type the address once,
+   e.g. `192.168.1.2:8585` or `https://media.example.com:8585`.
+2. The TV shows a **6-digit code**. On your phone, open Rularr → your user menu → **Sign in on TV** → enter the code.
+3. Done – the TV is signed in as you, as its own device in Jellyfin. (Prefer a password? *Use password instead*.)
+
+This uses Jellyfin's *Quick Connect*, which is on by default (Jellyfin → Dashboard → General).
+
+## Installing
+
+Apple TV apps outside the App Store are installed with Xcode on a Mac:
+
+1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) and XcodeGen: `brew install xcodegen`
+2. ```bash
+   git clone https://github.com/linusnyren/rularr.git
+   cd rularr/apple-tv && xcodegen && open RularrTV.xcodeproj
+   ```
+3. Xcode → *Settings → Accounts*: add your Apple ID. In the project, *Signing & Capabilities*: pick your team and
+   change the bundle identifier to something unique (e.g. `com.yourname.rularr`).
+4. Pair the Apple TV: on the TV, *Settings → Remotes and Devices → Remote App and Devices*; in Xcode,
+   *Window → Devices and Simulators* – the Apple TV shows up, click *Pair*.
+5. Choose the Apple TV as destination and press ▶ Run.
+
+With a **free Apple ID** the app works for 7 days, then you run it from Xcode again. A paid Apple Developer account
+(99 USD/year) gives a year – or use TestFlight to give it to family and friends.
+
+## Notes
+
+- The app needs Rularr 2.3 or newer (TV sign-in and Bonjour). Bonjour needs Rularr on the host network – the
+  installer sets that up on Linux; otherwise type the address.
+- Streams go through Rularr exactly like in the web app, so friends' libraries, subtitles and quality work the same.
+- The app talks plain http on your home network (allowed for local addresses) and https outside it.
+
+## Developing
+
+The project is generated from `apple-tv/project.yml` with XcodeGen; sources are in `apple-tv/RularrTV/Sources`
+(SwiftUI, tvOS 17). Every change is built and launched in the tvOS simulator by GitHub Actions
+(`.github/workflows/tvos.yml`), which uploads screenshots as an artifact.
