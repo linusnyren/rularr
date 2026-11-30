@@ -147,7 +147,7 @@ More in [docs/playback.md](docs/playback.md).
 - Docker with Compose v2 – Linux, or Docker Desktop on Windows 10/11 or macOS (the installer sets it up)
 - Jellyfin 10.10 or newer (tested with 12.4)
 - For the web player: Safari on iPhone, iPad or Mac (other browsers can browse, request, manage and cast)
-- For the Apple TV app: tvOS 17+, and a Mac with Xcode to install it
+- For the Apple TV app: tvOS 26+ (every Apple TV 4K and the Apple TV HD), and a Mac with Xcode 26 or newer to install it
 
 ## Documentation
 

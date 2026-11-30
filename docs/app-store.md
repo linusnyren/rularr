@@ -10,12 +10,12 @@ A checklist for submitting `apple-tv/` to App Review, and what has already been 
 | Export compliance | `ITSAppUsesNonExemptEncryption = NO` – only standard HTTPS, so App Store Connect skips the question |
 | Local network | `NSLocalNetworkUsageDescription` + `NSBonjourServices` – the system asks before Bonjour discovery |
 | Works without a phone | Sign in with a code approved on the phone, **or** username and password |
-| Older hardware | tvOS 17+, so Apple TV HD and every Apple TV 4K (1st generation from 2017 onwards). The player asks the server only for what the box decodes in hardware (Apple TV HD: H.264 up to 1080p, SDR) |
+| Older hardware | tvOS 26+, which still covers the Apple TV HD and every Apple TV 4K (1st generation from 2017 onwards). The player asks the server only for what the box decodes in hardware (Apple TV HD: H.264 up to 1080p, SDR) |
 | Remote / focus | Everything is reachable with the Siri Remote; Menu goes back and exits from the top level as tvOS expects |
 | No private API | Only SwiftUI, AVKit, Network and Security |
 | Stays signed in | The session is kept in the Keychain (tvOS may purge cached files) |
 | Offline | If the server can't be reached the app says so and offers *Try again* instead of signing out |
-| Tested on every change | GitHub Actions runs a UI test on the newest tvOS (Apple TV 4K) and on tvOS 17 (1080p Apple TV) |
+| Tested on every change | GitHub Actions runs a UI test on the newest tvOS (Apple TV 4K) and on tvOS 26 (1080p Apple TV), the last tvOS of the Apple TV 4K 1st generation |
 
 ## Before you submit
 

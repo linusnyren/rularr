@@ -68,11 +68,11 @@ struct MainView: View {
 
     var body: some View {
         TabView {
-            HomeView().tabItem { Text(L("Home")) }
-            LibraryView().tabItem { Text(L("Library")) }
-            SearchView().tabItem { Image(systemName: "magnifyingglass") }
-            if model.seerr { DiscoverView().tabItem { Text(L("Discover")) } }
-            SettingsView().tabItem { Image(systemName: "gearshape") }
+            Tab(L("Home"), systemImage: "house") { HomeView() }
+            Tab(L("Library"), systemImage: "square.grid.2x2") { LibraryView() }
+            Tab(L("Search"), systemImage: "magnifyingglass", role: .search) { SearchView() }
+            if model.seerr { Tab(L("Discover"), systemImage: "sparkles") { DiscoverView() } }
+            Tab(L("Settings"), systemImage: "gearshape") { SettingsView() }
         }
     }
 }

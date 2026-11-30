@@ -50,7 +50,8 @@ final class ScreensTests: XCTestCase {
         remote.press(.select)
     }
 
-    private func tab(_ index: Int) -> XCUIElement { app.tabBars.buttons.element(boundBy: index) }
+    /// A tab by its title (the search tab's place in the bar is up to tvOS)
+    private func tab(_ name: String) -> XCUIElement { app.tabBars.buttons[name].firstMatch }
 
     func testWalkthrough() {
         launch(language: "en")
@@ -87,7 +88,7 @@ final class ScreensTests: XCTestCase {
         if !app.buttons["hero-play"].exists { remote.press(.menu); sleep(2) }
 
         // 5. library, then a series from it: seasons and episodes
-        select(tab(1), "Library")
+        select(tab("Library"), "Library")
         sleep(4)
         shot("08-library")
         if focus(app.buttons["Shows"].firstMatch) {
@@ -104,8 +105,8 @@ final class ScreensTests: XCTestCase {
         } else { XCTFail("Shows tab not focusable") }
 
         // 6. the other tabs
-        for (i, name) in [(2, "11-search"), (3, "12-discover"), (4, "13-settings")] {
-            focus(tab(i)); remote.press(.select)
+        for (t, name) in [("Search", "11-search"), ("Discover", "12-discover"), ("Settings", "13-settings")] {
+            select(tab(t), t)
             sleep(4)
             shot(name)
         }

@@ -3,7 +3,7 @@ name: RularrTV
 options:
   bundleIdPrefix: io.rularr
   deploymentTarget:
-    tvOS: "17.0"
+    tvOS: "26.0"
   createIntermediateGroups: true
 settings:
   base:

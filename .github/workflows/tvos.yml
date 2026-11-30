@@ -8,22 +8,25 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    # newest tvOS on an Apple TV 4K, and the oldest supported tvOS (17) on a 1080p Apple TV – the same tvOS an
-    # Apple TV 4K (1st generation, 2017) or Apple TV HD can run
+    # newest tvOS on an Apple TV 4K, and the oldest supported tvOS (26) on a 1080p Apple TV – tvOS 26 is the last
+    # release for the Apple TV 4K (1st generation, 2017) and the Apple TV HD, so this is what they run
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "tvOS latest · Apple TV 4K", os: macos-15, xcode: "", device: "4K", tag: latest }
-          - { name: "tvOS 17 · Apple TV 1080p", os: macos-14, xcode: /Applications/Xcode_15.4.app, device: "Apple TV", tag: tvos17 }
+          - { name: "tvOS latest · Apple TV 4K", os: macos-15, xcode: "", runtime: "", device: "4K", tag: latest }
+          - { name: "tvOS 26 · Apple TV 1080p", os: macos-15, xcode: "26", runtime: "26", device: "1080p", tag: tvos26 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Xcode
-        if: matrix.xcode != ''
-        run: sudo xcode-select -s "${{ matrix.xcode }}" && xcodebuild -version
+      - name: Xcode and tvOS simulator
+        run: |
+          X=$(ls -d /Applications/Xcode_${{ matrix.xcode }}*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$X" && xcodebuild -version
+          if ! xcrun simctl list runtimes | grep -q "tvOS ${{ matrix.runtime }}"; then xcodebuild -downloadPlatform tvOS; fi
+          xcrun simctl list runtimes | grep tvOS
       - name: Generate Xcode project
         run: brew install xcodegen && cd apple-tv && xcodegen
       - name: Build for the Apple TV simulator
@@ -38,12 +41,15 @@ jobs:
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8585/api/health && break; sleep 1; done
       - name: UI test – sign in with a code, home, details, playback, library, search, discover, settings
         run: |
-          UDID=$(xcrun simctl list devices available -j | WANT="${{ matrix.device }}" python3 -c "
+          UDID=$(xcrun simctl list devices available -j | WANT="${{ matrix.device }}" RT="${{ matrix.runtime }}" python3 -c "
           import json, os, sys
-          want = os.environ['WANT']; d = json.load(sys.stdin)['devices']
-          rts = sorted((k for k in d if 'tvOS' in k), key=lambda k: [int(x) for x in k.split('tvOS-')[1].split('-')], reverse=True)
-          ok = lambda n: ('4K' in n) if want == '4K' else (n == want)
-          print(next(x['udid'] for k in rts for x in d[k] if ok(x['name'])))")
+          want, rt = os.environ['WANT'], os.environ['RT']; d = json.load(sys.stdin)['devices']
+          rts = sorted((k for k in d if 'tvOS-' + rt in k), key=lambda k: [int(x) for x in k.split('tvOS-')[1].split('-')], reverse=True)
+          # 1080p: the Apple TV (HD) simulator if the runtime has it, else an Apple TV 4K running at 1080p
+          ok = (lambda n: '4K' in n and '1080p' not in n) if want == '4K' else (lambda n: n == 'Apple TV' or '1080p' in n)
+          dev = [(k, x) for k in rts for x in d[k] if ok(x['name'])]
+          dev.sort(key=lambda kx: kx[1]['name'] != 'Apple TV')
+          print(dev[0][1]['udid']); print(dev[0][0], dev[0][1]['name'], file=sys.stderr)")
           echo "Simulator: $UDID"
           cd apple-tv
           set -o pipefail

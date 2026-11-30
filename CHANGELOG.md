@@ -5,14 +5,14 @@
 - **Apple TV app** (`apple-tv/`, SwiftUI): home, library incl. friends' libraries, search, discover and request,
   details with ratings, seasons, cast and similar, person pages, and AVPlayer playback with Dolby Vision, Atmos,
   subtitles, resume and next episode. See [docs/apple-tv.md](docs/apple-tv.md)
-  - Runs on tvOS 17+: every Apple TV 4K (1st generation included) and the Apple TV HD – the player asks Rularr
+  - Runs on tvOS 26+: every Apple TV 4K (1st generation included) and the Apple TV HD – the player asks Rularr
     only for what the box decodes in hardware, and the TV matches each film's frame rate and HDR mode
   - Stays signed in (Keychain), says so when the server can't be reached instead of signing out, pages through
     big libraries
   - Ready for the App Store: privacy manifest, export compliance, a demo server for App Review and a checklist –
     [docs/app-store.md](docs/app-store.md), [docs/privacy.md](docs/privacy.md)
   - Tested on every change: a UI test drives the app with the remote against a mock server (fictional library,
-    a friend's library, a video with subtitles) on the newest tvOS and on tvOS 17, with screenshots of every screen
+    a friend's library, a video with subtitles) on the newest tvOS and on tvOS 26, with screenshots of every screen
 - **Sign in on a TV with a code** approved in Rularr on the phone (Jellyfin Quick Connect) – web app user menu
   *Sign in on TV*
 - Rularr announces itself on the home network (Bonjour, `_rularr._tcp`)

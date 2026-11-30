@@ -20,7 +20,9 @@ Language follows the Apple TV (English or Swedish).
 
 ## Which Apple TV?
 
-Any Apple TV on **tvOS 17 or newer**: every Apple TV 4K (including the 1st generation from 2017) and the Apple TV HD.
+Any Apple TV on **tvOS 26 or newer**: every Apple TV 4K (including the 1st generation from 2017) and the Apple TV HD.
+tvOS 26 is the last release for the Apple TV 4K (1st generation) and the Apple TV HD, so they stay on it while newer
+models move on – the app supports both.
 
 | | Apple TV 4K (all generations) | Apple TV HD |
 |---|---|---|
@@ -44,7 +46,7 @@ This uses Jellyfin's *Quick Connect*, which is on by default (Jellyfin → Dashb
 
 Apple TV apps outside the App Store are installed with Xcode on a Mac:
 
-1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) and XcodeGen: `brew install xcodegen`
+1. Install [Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or newer (needs macOS Sequoia 15.6 or newer) and XcodeGen: `brew install xcodegen`
 2. ```bash
    git clone https://github.com/linusnyren/rularr.git
    cd rularr/apple-tv && xcodegen && open RularrTV.xcodeproj
@@ -72,8 +74,8 @@ See [app-store.md](app-store.md) for submitting the app, and [privacy.md](privac
 ## Developing
 
 The project is generated from `apple-tv/project.yml` with XcodeGen; sources are in `apple-tv/RularrTV/Sources`
-(SwiftUI, tvOS 17). Every change is built and launched in the tvOS simulator by GitHub Actions
-(`.github/workflows/tvos.yml`) on the newest tvOS and on tvOS 17. A UI test drives the app with the remote against
+(SwiftUI, tvOS 26). Every change is built and launched in the tvOS simulator by GitHub Actions
+(`.github/workflows/tvos.yml`) on the newest tvOS and on tvOS 26 (1080p). A UI test drives the app with the remote against
 a mock server (`apple-tv/ci/mock-server.js`: a fictional library, a friend's library and a short video with
 subtitles) and uploads a screenshot of every screen as an artifact. Run the mock server locally with
 `node apple-tv/ci/mock-server.js` and point the simulator at `http://127.0.0.1:8585`.
