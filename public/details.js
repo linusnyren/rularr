@@ -77,8 +77,10 @@ async function libraryExtras(item) {
   if (!box) return;
   const people = item.People || [];
   const byType = t => people.filter(p => p.Type === t);
-  const asLink = p => ({ name: p.Name, jfId: p.Id });
-  const cast = byType('Actor').slice(0, 40).map(p => ({ name: p.Name, role: p.Role, jfId: p.Id, img: p.PrimaryImageTag ? jfImg(p.Id, 'Primary', 240, p.PrimaryImageTag) : '' }));
+  // people on a friend's server have ids from that server – person pages then look them up by name here
+  const peer = item._peer || null;
+  const asLink = p => ({ name: p.Name, jfId: peer ? '' : p.Id });
+  const cast = byType('Actor').slice(0, 40).map(p => ({ name: p.Name, role: p.Role, jfId: peer ? '' : p.Id, img: p.PrimaryImageTag ? jfImg(p.Id, 'Primary', 240, p.PrimaryImageTag, peer) : '' }));
   box.innerHTML = crewHtml([
     [item.Type === 'Series' ? 'Skapad av' : 'Regi', uniqBy(byType('Director').concat(item.Type === 'Series' ? byType('Creator') : []), p => p.Name).slice(0, 4).map(asLink)],
     ['Manus', uniqBy(byType('Writer'), p => p.Name).slice(0, 4).map(asLink)],
@@ -86,9 +88,10 @@ async function libraryExtras(item) {
     ['Originaltitel', item.OriginalTitle && item.OriginalTitle !== item.Name ? [item.OriginalTitle] : []],
   ]) + castSection('Skådespelare', cast) + '<div id="dSimilar"></div>';
   try {
-    const sim = await jf(`/Items/${item.Id}/Similar?${qs({ userId: uid(), Limit: 16, Fields: 'PrimaryImageAspectRatio' })}`);
+    const sim = await jf(`/Items/${item.Id}/Similar?${qs({ userId: uid(), Limit: 16, Fields: 'PrimaryImageAspectRatio' })}`, { peer });
+    tagPeer(sim.Items, peer);
     const el = $('#dSimilar');
-    if (el && sim.Items && sim.Items.length) el.innerHTML = `<section class="dsec"><h2>Liknande i biblioteket</h2><div class="row">${sim.Items.map(i => libCard(i)).join('')}</div></section>`;
+    if (el && sim.Items && sim.Items.length) el.innerHTML = `<section class="dsec"><h2>${peer ? 'Liknande' : 'Liknande i biblioteket'}</h2><div class="row">${sim.Items.map(i => libCard(i)).join('')}</div></section>`;
   } catch {}
 }
 

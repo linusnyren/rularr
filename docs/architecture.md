@@ -17,6 +17,8 @@ TV (AirPlay/DLNA) ──fetches stream──────▶│
 | `admin.js` | Admin API and protected pass-through to each service's own API |
 | `cast.js` | DLNA discovery (SSDP) and control (UPnP AV), Apple TV via Home Assistant, server-side progress reporting |
 | `subprep.js` | Background extraction of embedded subtitles |
+| `fed.js` | Library sharing between Rularr servers: identity and certificate, invites, pinned TLS, restricted Jellyfin users per remote person, `/fed/v1` API and the `/peer/<id>/jf` proxy |
+| `upnp.js` | Router: public IP and automatic port opening (UPnP IGD, NAT-PMP) |
 | `ratings.js` | IMDb ratings (daily dataset, typed arrays + binary search) and Rotten Tomatoes via Seerr |
 | `showcase.js` | Library showcase on the sign-in page |
 | `public/details.js` | Ratings, cast, crew, similar titles and person pages in the detail views |

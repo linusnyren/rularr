@@ -33,6 +33,7 @@ A self-hosted media stack is great – until you have seven browser tabs open an
 |---|---|
 | 🎬 Cinematic home page – *Continue watching*, *New*, what the family is watching right now. Even the sign-in page shows off your library | 👥 Manage users – create, reset passwords, admin, remote access, request rights |
 | 🔎 One search for your library **and** everything you can request |
+| 🤝 **Share libraries with friends** who also run Rularr – an invite code, no domain or VPN needed, encrypted end to end | 🤝 Choose per friend which libraries they see; each person gets their own restricted account and watch history |
 | ⭐ IMDb, Rotten Tomatoes and TMDb ratings – even per episode – plus cast with photos and actor pages with their filmography | ⚙️ Settings for **every** service, the important ones first, the rest searchable |
 | ▶️ A player built for Safari: Dolby Vision, HDR10+, Dolby Atmos, lossless audio | ⚡ Quick actions – scan library, search missing, test indexers |
 | 📺 AirPlay, DLNA TVs and Apple TV casting – phone becomes the remote | ✅ Approve or decline requests right from the home page |
@@ -124,6 +125,7 @@ extracted in the background so they're available instantly. Details in [docs/pla
 - [Configuration](docs/configuration.md) – all settings and environment variables
 - [HTTPS & remote access](docs/https.md)
 - [Playback](docs/playback.md) – formats, quality, subtitles, AirPlay and casting
+- [Sharing with friends](docs/sharing.md) – libraries between Rularr servers, networking and security
 - [Administration](docs/admin.md)
 - [Architecture](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)

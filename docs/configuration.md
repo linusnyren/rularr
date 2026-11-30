@@ -31,6 +31,7 @@ A service without key/credentials is treated as switched off and its parts of th
 | `DEFAULT_QUALITY` | `auto` | `auto`, `orig`, `1080-20`, `1080-12`, `720-6` |
 | *(language)* | browser | English or Swedish, from the browser/computer language; each user can change it in the user menu. Seerr titles and descriptions follow it. The installer sets up Jellyfin, library names and subtitle languages to match (e.g. `en-GB` → English metadata for the UK, English subtitles) |
 | `IMDB_RATINGS` | `true` | Show IMDb ratings (movies, series and episodes). Downloads IMDb's free ratings file (~9 MB) once a day to `/data`; uses ~15 MB of memory |
+| `SHARING_UPNP` / `SHARING_PORT` / `SHARING_URL` | `true` / – / – | Library sharing – see [sharing.md](sharing.md) |
 | `LOGIN_SHOWCASE` | `lan` | Library backdrops, logos and posters on the sign-in page: `lan` (only visitors on your home network – also when they use your public domain from home), `alltid` (everyone – reveals your library to anyone who finds the page), `av` (off) |
 | `ARR_CONFIG_DIR` | `/arr-config` | Where to look for config folders to read API keys from |
 | `DATA_DIR` | `/data` | Settings, sessions, certificates |
@@ -43,4 +44,6 @@ A service without key/credentials is treated as switched off and its parts of th
 | `sessions.json` | Signed-in devices – deleting it signs everyone out |
 | `subprep.json` | Which titles have their subtitles prepared |
 | `imdb-ratings.tsv.gz` | IMDb's ratings file, refreshed daily |
+| `fed/` | Sharing: this server's certificate and key, friends, invites and the accounts created for them (private) |
+| `logs/playback.log` | Playback log (rotated at 5 MB) |
 | `certs/rularr/fullchain.pem`, `privkey.pem` | Optional TLS certificate (see [https.md](https.md)) |

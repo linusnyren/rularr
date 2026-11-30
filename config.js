@@ -24,6 +24,9 @@ const GENERAL = {
   streamLog: { env: 'STREAM_LOG', def: true, type: 'bool', label: 'Felsökningslogg för uppspelning' },
   defaultQuality: { env: 'DEFAULT_QUALITY', def: 'auto', label: 'Standardkvalitet (auto, orig, 1080-20, 1080-12, 720-6)' },
   imdbRatings: { env: 'IMDB_RATINGS', def: true, type: 'bool', label: 'Visa IMDb-betyg (hämtar IMDb:s fria betygsfil, ca 7 MB per dygn)' },
+  fedUpnp: { env: 'SHARING_UPNP', def: true, type: 'bool', label: 'Öppna porten i routern automatiskt för delning (UPnP)' },
+  fedPort: { env: 'SHARING_PORT', def: '', label: 'Extern port för delning (om routern skickar en annan port hit)' },
+  fedUrl: { env: 'SHARING_URL', def: '', label: 'Egen adress för delning (t.ex. https://min.domän:8585)' },
   loginShowcase: { env: 'LOGIN_SHOWCASE', def: 'lan', label: 'Visa biblioteket på inloggningssidan (lan = bara hemnätet, alltid, av)' },
 };
 

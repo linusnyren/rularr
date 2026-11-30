@@ -37,7 +37,11 @@ async function api(path, { method = 'GET', body, raw } = {}) {
   const t = await r.text();
   return t ? JSON.parse(t) : null;
 }
-const jf = (path, opts) => api('/jf' + path, opts);
+// Jellyfin through Rularr – our own (/jf) or a friend's shared library (/peer/<id>/jf, see fed.js)
+const jfBase = peer => (peer ? `/peer/${peer}/jf` : '/jf');
+const jf = (path, opts = {}) => api(jfBase(opts.peer) + path, opts);
+// items from a friend's server carry _peer so images, details and playback go to the right place
+const tagPeer = (items, peer) => { if (peer) for (const i of items || []) i._peer = peer; return items; };
 const uid = () => state.me.userId;
 const qs = o => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
 
@@ -79,26 +83,26 @@ function toast(msg, bad = false) {
 }
 
 // ---------------- bilder ----------------
-const jfImg = (id, type = 'Primary', w = 300, tag) => `/jf/Items/${id}/Images/${type}?fillWidth=${w}&quality=88${tag ? '&tag=' + tag : ''}`;
+const jfImg = (id, type = 'Primary', w = 300, tag, peer) => `${jfBase(peer)}/Items/${id}/Images/${type}?fillWidth=${w}&quality=88${tag ? '&tag=' + tag : ''}`;
 const tmdbImg = (p, size = 'w342') => p ? `https://image.tmdb.org/t/p/${size}${p}` : '';
 
 function posterFor(item) {
-  if (item.ImageTags && item.ImageTags.Primary) return jfImg(item.Id, 'Primary', 300, item.ImageTags.Primary);
-  if (item.SeriesPrimaryImageTag && item.SeriesId) return jfImg(item.SeriesId, 'Primary', 300, item.SeriesPrimaryImageTag);
+  if (item.ImageTags && item.ImageTags.Primary) return jfImg(item.Id, 'Primary', 300, item.ImageTags.Primary, item._peer);
+  if (item.SeriesPrimaryImageTag && item.SeriesId) return jfImg(item.SeriesId, 'Primary', 300, item.SeriesPrimaryImageTag, item._peer);
   return '';
 }
 function thumbFor(item) {
   // landscape image for "continue watching"
-  if (item.Type === 'Episode' && item.ImageTags && item.ImageTags.Primary) return jfImg(item.Id, 'Primary', 560, item.ImageTags.Primary);
-  if (item.ParentThumbItemId && item.ParentThumbImageTag) return jfImg(item.ParentThumbItemId, 'Thumb', 560, item.ParentThumbImageTag);
-  if (item.ImageTags && item.ImageTags.Thumb) return jfImg(item.Id, 'Thumb', 560, item.ImageTags.Thumb);
-  if (item.BackdropImageTags && item.BackdropImageTags.length) return jfImg(item.Id, 'Backdrop', 560, item.BackdropImageTags[0]);
-  if (item.ParentBackdropItemId && item.ParentBackdropImageTags) return jfImg(item.ParentBackdropItemId, 'Backdrop', 560, item.ParentBackdropImageTags[0]);
+  if (item.Type === 'Episode' && item.ImageTags && item.ImageTags.Primary) return jfImg(item.Id, 'Primary', 560, item.ImageTags.Primary, item._peer);
+  if (item.ParentThumbItemId && item.ParentThumbImageTag) return jfImg(item.ParentThumbItemId, 'Thumb', 560, item.ParentThumbImageTag, item._peer);
+  if (item.ImageTags && item.ImageTags.Thumb) return jfImg(item.Id, 'Thumb', 560, item.ImageTags.Thumb, item._peer);
+  if (item.BackdropImageTags && item.BackdropImageTags.length) return jfImg(item.Id, 'Backdrop', 560, item.BackdropImageTags[0], item._peer);
+  if (item.ParentBackdropItemId && item.ParentBackdropImageTags) return jfImg(item.ParentBackdropItemId, 'Backdrop', 560, item.ParentBackdropImageTags[0], item._peer);
   return posterFor(item);
 }
 function backdropFor(item) {
-  if (item.BackdropImageTags && item.BackdropImageTags.length) return jfImg(item.Id, 'Backdrop', 1400, item.BackdropImageTags[0]);
-  if (item.ParentBackdropItemId && item.ParentBackdropImageTags) return jfImg(item.ParentBackdropItemId, 'Backdrop', 1400, item.ParentBackdropImageTags[0]);
+  if (item.BackdropImageTags && item.BackdropImageTags.length) return jfImg(item.Id, 'Backdrop', 1400, item.BackdropImageTags[0], item._peer);
+  if (item.ParentBackdropItemId && item.ParentBackdropImageTags) return jfImg(item.ParentBackdropItemId, 'Backdrop', 1400, item.ParentBackdropImageTags[0], item._peer);
   return '';
 }
 const imgTag = (src, alt) => src ? `<img loading="lazy" src="${esc(src)}" alt="" onerror="this.remove()">` + `<div class="noimg" aria-hidden="true">${esc(alt)}</div>` : `<div class="noimg">${esc(alt)}</div>`;
@@ -114,7 +118,7 @@ function libCard(item, { wide = false } = {}) {
   const marker = ud.Played ? '<span class="check-mark">✓</span>' : (item.Type === 'Series' && ud.UnplayedItemCount ? `<span class="unplayed">${ud.UnplayedItemCount}</span>` : '');
   // The image must come after the noimg text; noimg sits behind the image
   const src = wide ? thumbFor(item) : posterFor(item);
-  return `<button class="card" data-jf="${item.Id}" data-type="${item.Type}" ${wide ? 'data-play="1"' : ''}>
+  return `<button class="card" data-jf="${item.Id}" data-type="${item.Type}" ${item._peer ? `data-peer="${esc(item._peer)}"` : ''} ${wide ? 'data-play="1"' : ''}>
     <div class="poster">${src ? `<div class="noimg">${esc(title)}</div><img loading="lazy" src="${esc(src)}" alt="" onerror="this.remove()">` : `<div class="noimg">${esc(title)}</div>`}
       ${marker}
       ${pct > 0 && !ud.Played ? `<div class="progress"><i style="width:${Math.min(100, pct).toFixed(1)}%"></i></div>` : ''}
@@ -271,6 +275,8 @@ async function start() {
   loadHero();
   loadResume();
   loadLatest();
+  state.peersP = f.sharing ? api('/api/fed/peers').catch(() => []) : Promise.resolve([]);
+  loadPeerRows();
   loadViews();
   loadDiscover(true);
   loadRequests();
@@ -303,11 +309,39 @@ async function loadLatest() {
   } catch (e) { $('#latestRow').innerHTML = `<div class="empty">Kunde inte hämta: ${esc(e.message)}</div>`; }
 }
 
+// ---------------- friends' libraries ----------------
+// One row per friend: what you're in the middle of there, then what's new in what they share
+async function loadPeerRows() {
+  const peers = await state.peersP;
+  const box = $('#peerRows');
+  box.innerHTML = peers.map(p => `<section class="reveal" data-peer-row="${esc(p.id)}">
+    <div class="section-head"><h2><span class="peer-dot ${p.online ? 'ok' : ''}"></span>Från ${esc(p.name)}</h2><span class="muted">${esc(p.libraries.map(l => l.Name).join(' · '))}</span></div>
+    <div class="row">${skeletons(8)}</div></section>`).join('');
+  for (const p of peers) {
+    const row = $(`[data-peer-row="${CSS.escape(p.id)}"] .row`, box);
+    try {
+      const o = { peer: p.id };
+      const [resume, ...latest] = await Promise.all([
+        jf(`/UserItems/Resume?${qs({ userId: uid(), Limit: 8, MediaTypes: 'Video', Fields: ITEM_FIELDS })}`, o).catch(() => ({ Items: [] })),
+        // newest first – incl. what you've already seen (Jellyfin's "latest" hides watched titles)
+        ...p.libraries.map(l => jf(`/Items?${qs({ userId: uid(), ParentId: l.Id, Recursive: true, IncludeItemTypes: 'Movie,Series', SortBy: 'DateCreated', SortOrder: 'Descending', Limit: 20, Fields: ITEM_FIELDS })}`, o).then(d => d.Items).catch(() => [])),
+      ]);
+      const seen = new Set();
+      const items = [...tagPeer(resume.Items, p.id), ...latest.flatMap(x => tagPeer(x, p.id))].filter(i => { const k = i.SeriesId || i.Id; if (seen.has(k)) return false; seen.add(k); return true; });
+      row.innerHTML = items.length ? items.map(i => libCard(i)).join('') : '<div class="empty">Inget delat ännu.</div>';
+    } catch (e) { row.innerHTML = `<div class="empty">${esc(p.name)} går inte att nå just nu.</div>`; }
+  }
+}
+
 async function loadViews() {
   const d = await jf(`/UserViews?${qs({ userId: uid() })}`);
   state.views = d.Items.filter(v => ['movies', 'tvshows'].includes(v.CollectionType));
-  $('#libTabs').innerHTML = state.views.map((v, i) => `<button data-id="${v.Id}" class="${i ? '' : 'on'}">${esc(v.Name)}</button>`).join('');
-  if (state.views.length) selectView(state.views[0].Id);
+  // friends' shared libraries become extra tabs
+  // (library ids are derived from the folder path, so a friend's "Movies" can have the same id as ours → key by peer too)
+  state.views.forEach(v => { v.key = v.Id; });
+  for (const p of await state.peersP) for (const l of p.libraries) if (['movies', 'tvshows'].includes(l.CollectionType)) state.views.push({ ...l, Name: `${l.Name} · ${p.name}`, peer: p.id, key: `${p.id}:${l.Id}` });
+  $('#libTabs').innerHTML = state.views.map((v, i) => `<button data-id="${esc(v.key)}" class="${i ? '' : 'on'}${v.peer ? ' peer-tab' : ''}">${esc(v.Name)}</button>`).join('');
+  if (state.views.length) selectView(state.views[0].key);
   else $('#librarySec').hidden = true;
 }
 $('#libTabs').addEventListener('click', e => {
@@ -315,12 +349,14 @@ $('#libTabs').addEventListener('click', e => {
   $$('#libTabs button').forEach(x => x.classList.toggle('on', x === b));
   selectView(b.dataset.id);
 });
-async function selectView(id) {
-  const v = state.views.find(x => x.Id === id);
+async function selectView(key) {
+  const v = state.views.find(x => x.key === key);
+  const id = v.Id;
   state.lib.viewId = id;
+  state.lib.peer = v.peer || null;
   state.lib.type = v.CollectionType === 'tvshows' ? 'Series' : 'Movie';
   $('#libGenre').innerHTML = '<option value="">Alla genrer</option>';
-  jf(`/Genres?${qs({ userId: uid(), ParentId: id, SortBy: 'SortName' })}`).then(g => {
+  jf(`/Genres?${qs({ userId: uid(), ParentId: id, SortBy: 'SortName' })}`, { peer: v.peer }).then(g => {
     $('#libGenre').innerHTML = '<option value="">Alla genrer</option>' + g.Items.map(x => `<option>${esc(x.Name)}</option>`).join('');
   }).catch(() => {});
   loadLibrary(true);
@@ -341,7 +377,8 @@ async function loadLibrary(reset) {
       SortBy: sortBy === 'SortName' ? 'SortName' : sortBy + ',SortName', SortOrder: sortOrder,
       StartIndex: L.start, Limit: limit, Fields: ITEM_FIELDS, EnableTotalRecordCount: true,
       Genres: $('#libGenre').value, Filters: $('#libUnwatched').checked ? 'IsUnplayed' : '',
-    })}`);
+    })}`, { peer: L.peer });
+    tagPeer(d.Items, L.peer);
     const html = d.Items.map(i => libCard(i)).join('');
     if (reset) $('#libGrid').innerHTML = html || '<div class="empty">Inga titlar matchar.</div>';
     else $('#libGrid').insertAdjacentHTML('beforeend', html);
@@ -435,6 +472,15 @@ async function doSearch(q) {
   $('#searchSeerr').innerHTML = skeletons(12);
   const libP = jf(`/Items?${qs({ userId: uid(), searchTerm: q, IncludeItemTypes: 'Movie,Series', Recursive: true, Limit: 40, Fields: ITEM_FIELDS })}`);
   const seerrP = api(`/api/seerr/search?query=${encodeURIComponent(q)}`);
+  $('#searchPeers').innerHTML = '';
+  (state.peersP || Promise.resolve([])).then(peers => peers.forEach(async p => {
+    try {
+      const d = await jf(`/Items?${qs({ userId: uid(), searchTerm: q, IncludeItemTypes: 'Movie,Series', Recursive: true, Limit: 40, Fields: ITEM_FIELDS })}`, { peer: p.id });
+      if (seq !== searchSeq || !d.Items.length) return;
+      tagPeer(d.Items, p.id);
+      $('#searchPeers').insertAdjacentHTML('beforeend', `<div class="section-head"><h2>Hos ${esc(p.name)}</h2><span class="muted">${d.Items.length} träffar</span></div><div class="row">${d.Items.map(i => libCard(i)).join('')}</div>`);
+    } catch { /* friend offline */ }
+  }));
   libP.then(d => {
     if (seq !== searchSeq) return;
     $('#libHits').textContent = d.Items.length ? `${d.Items.length} träffar` : '';
@@ -462,8 +508,9 @@ document.addEventListener('click', e => {
   if (c.dataset.jf) {
     // wide cards (continue watching): the image plays, the text below opens the details
     const onText = !!e.target.closest('.card-title, .card-sub');
-    if (c.dataset.play && c.dataset.type !== 'Series' && !onText) playItem(c.dataset.jf);
-    else openLibraryItem(c.dataset.jf);
+    const peer = c.dataset.peer || null;
+    if (c.dataset.play && c.dataset.type !== 'Series' && !onText) playItem(c.dataset.jf, { peer });
+    else openLibraryItem(c.dataset.jf, false, peer);
   } else if (c.dataset.tmdb) openSeerrItem(c.dataset.mt, c.dataset.tmdb);
 });
 
@@ -510,14 +557,16 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------------- detalj: bibliotek ----------------
-async function openLibraryItem(id, replay) {
-  if (!replay) navModal(() => openLibraryItem(id, true));
+async function openLibraryItem(id, replay, peer = null) {
+  if (!replay) navModal(() => openLibraryItem(id, true, peer));
+  const o = { peer };
   openModal('<div class="hero"><div class="hero-inner"><div class="spinner"></div></div></div>');
   let item;
   try {
-    item = await jf(`/Items/${id}?${qs({ userId: uid() })}`);
+    item = await jf(`/Items/${id}?${qs({ userId: uid() })}`, o);
   } catch (e) { $('#modalBody').innerHTML = `<div class="detail-body" style="padding-top:60px">Kunde inte öppna: ${esc(e.message)}</div>`; return; }
-  if (item.Type === 'Episode') { item = await jf(`/Items/${item.SeriesId}?${qs({ userId: uid() })}`); }
+  if (item.Type === 'Episode') { item = await jf(`/Items/${item.SeriesId}?${qs({ userId: uid() })}`, o); }
+  item._peer = peer;
   const ud = item.UserData || {};
   const facts = [
     item.ProductionYear,
@@ -538,7 +587,7 @@ async function openLibraryItem(id, replay) {
           <div class="actions">
             ${item.Type === 'Movie' ? `<button class="btn btn-primary" id="dPlay">▶ ${resume ? 'Fortsätt ' + fmtClock(ud.PlaybackPositionTicks / 1e7) : 'Spela'}</button>
               ${resume ? '<button class="btn" id="dRestart">Från början</button>' : ''}` : '<button class="btn btn-primary" id="dPlayNext">▶ Spela</button>'}
-            <button class="btn" id="dCast" title="Spela på tv">📺 Spela på tv</button>
+            ${peer ? '' : '<button class="btn" id="dCast" title="Spela på tv">📺 Spela på tv</button>'}
             <button class="btn" id="dPlayed">${ud.Played ? '✓ Sedd' : 'Markera som sedd'}</button>
             <button class="btn" id="dFav">${ud.IsFavorite ? '♥ Favorit' : '♡ Favorit'}</button>
             ${item.RemoteTrailers && item.RemoteTrailers[0] ? `<a class="btn" target="_blank" rel="noopener" href="${esc(item.RemoteTrailers[0].Url)}">Trailer ↗</a>` : ''}
@@ -559,55 +608,55 @@ async function openLibraryItem(id, replay) {
   fillRatings($('#dRatings'), { imdb: pid.Imdb, tmdb: pid.Tmdb, type: item.Type === 'Series' ? 'tv' : 'movie', tmdbScore: item.CommunityRating });
   libraryExtras(item);
 
-  $('#dPlay')?.addEventListener('click', () => playItem(item.Id, { startTicks: ud.PlaybackPositionTicks }));
-  $('#dRestart')?.addEventListener('click', () => playItem(item.Id, { startTicks: 0 }));
-  $('#dCast').addEventListener('click', async () => {
+  $('#dPlay')?.addEventListener('click', () => playItem(item.Id, { startTicks: ud.PlaybackPositionTicks, peer }));
+  $('#dRestart')?.addEventListener('click', () => playItem(item.Id, { startTicks: 0, peer }));
+  $('#dCast')?.addEventListener('click', async () => {
     if (item.Type === 'Movie') return openCastPicker({ itemId: item.Id, startSec: (ud.PlaybackPositionTicks || 0) / 1e7 });
-    const n = await jf(`/Shows/NextUp?${qs({ userId: uid(), SeriesId: item.Id, Limit: 1 })}`);
+    const n = await jf(`/Shows/NextUp?${qs({ userId: uid(), SeriesId: item.Id, Limit: 1 })}`, o);
     let ep = n.Items[0];
-    if (!ep) { const all = await jf(`/Shows/${item.Id}/Episodes?${qs({ userId: uid(), Limit: 1 })}`); ep = all.Items[0]; }
+    if (!ep) { const all = await jf(`/Shows/${item.Id}/Episodes?${qs({ userId: uid(), Limit: 1 })}`, o); ep = all.Items[0]; }
     if (ep) openCastPicker({ itemId: ep.Id, startSec: (ep.UserData?.PlaybackPositionTicks || 0) / 1e7 });
   });
   $('#dPlayed').addEventListener('click', async e => {
     const played = !(item.UserData && item.UserData.Played);
-    await jf(`/UserPlayedItems/${item.Id}?userId=${uid()}`, { method: played ? 'POST' : 'DELETE' });
+    await jf(`/UserPlayedItems/${item.Id}?userId=${uid()}`, { method: played ? 'POST' : 'DELETE', peer });
     item.UserData.Played = played;
     e.target.textContent = played ? '✓ Sedd' : 'Markera som sedd';
     loadResume();
   });
   $('#dFav').addEventListener('click', async e => {
     const fav = !item.UserData.IsFavorite;
-    await jf(`/UserFavoriteItems/${item.Id}?userId=${uid()}`, { method: fav ? 'POST' : 'DELETE' });
+    await jf(`/UserFavoriteItems/${item.Id}?userId=${uid()}`, { method: fav ? 'POST' : 'DELETE', peer });
     item.UserData.IsFavorite = fav;
     e.target.textContent = fav ? '♥ Favorit' : '♡ Favorit';
   });
 
   if (item.Type === 'Series') {
     $('#dPlayNext').addEventListener('click', async () => {
-      const n = await jf(`/Shows/NextUp?${qs({ userId: uid(), SeriesId: item.Id, Limit: 1 })}`);
+      const n = await jf(`/Shows/NextUp?${qs({ userId: uid(), SeriesId: item.Id, Limit: 1 })}`, o);
       let ep = n.Items[0];
-      if (!ep) { const all = await jf(`/Shows/${item.Id}/Episodes?${qs({ userId: uid(), Limit: 1 })}`); ep = all.Items[0]; }
-      if (ep) playItem(ep.Id, { startTicks: ep.UserData?.PlaybackPositionTicks || 0 });
+      if (!ep) { const all = await jf(`/Shows/${item.Id}/Episodes?${qs({ userId: uid(), Limit: 1 })}`, o); ep = all.Items[0]; }
+      if (ep) playItem(ep.Id, { startTicks: ep.UserData?.PlaybackPositionTicks || 0, peer });
     });
-    const seasons = await jf(`/Shows/${item.Id}/Seasons?${qs({ userId: uid() })}`);
+    const seasons = await jf(`/Shows/${item.Id}/Seasons?${qs({ userId: uid() })}`, o);
     const tabs = $('#seasonTabs');
     if (!tabs) return;
     tabs.innerHTML = seasons.Items.map(s => `<button data-id="${s.Id}">${esc(s.Name)}${s.UserData?.UnplayedItemCount ? ` <span class="muted">(${s.UserData.UnplayedItemCount})</span>` : ''}</button>`).join('');
     const pick = seasons.Items.find(s => s.UserData && s.UserData.UnplayedItemCount && s.IndexNumber > 0) || seasons.Items.find(s => s.IndexNumber > 0) || seasons.Items[0];
-    tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (b) showSeason(item.Id, b.dataset.id); });
-    if (pick) showSeason(item.Id, pick.Id);
+    tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (b) showSeason(item.Id, b.dataset.id, peer); });
+    if (pick) showSeason(item.Id, pick.Id, peer);
   }
 }
 
-async function showSeason(seriesId, seasonId) {
+async function showSeason(seriesId, seasonId, peer = null) {
   $$('#seasonTabs button').forEach(b => b.classList.toggle('on', b.dataset.id === seasonId));
   const box = $('#episodes');
   box.innerHTML = '<div class="spinner" style="margin:20px auto"></div>';
-  const d = await jf(`/Shows/${seriesId}/Episodes?${qs({ userId: uid(), seasonId, Fields: 'Overview,PrimaryImageAspectRatio,MediaStreams,ProviderIds' })}`);
+  const d = await jf(`/Shows/${seriesId}/Episodes?${qs({ userId: uid(), seasonId, Fields: 'Overview,PrimaryImageAspectRatio,MediaStreams,ProviderIds' })}`, { peer });
   box.innerHTML = d.Items.map(ep => {
     const ud = ep.UserData || {};
     const pct = ud.PlaybackPositionTicks && ep.RunTimeTicks ? ud.PlaybackPositionTicks / ep.RunTimeTicks * 100 : 0;
-    const src = ep.ImageTags && ep.ImageTags.Primary ? jfImg(ep.Id, 'Primary', 400, ep.ImageTags.Primary) : '';
+    const src = ep.ImageTags && ep.ImageTags.Primary ? jfImg(ep.Id, 'Primary', 400, ep.ImageTags.Primary, peer) : '';
     const imdbId = ep.ProviderIds && ep.ProviderIds.Imdb;
     return `<div class="ep" data-ep="${ep.Id}" data-pos="${ud.PlaybackPositionTicks || 0}" ${imdbId ? `data-imdb="${esc(imdbId)}"` : ''}>
       <div class="poster"><div class="noimg">${esc(ep.Name)}</div>${src ? `<img loading="lazy" src="${src}" alt="" onerror="this.remove()">` : ''}
@@ -625,7 +674,7 @@ async function showSeason(seriesId, seasonId) {
   fillEpisodeRatings(box);
   box.onclick = e => {
     const ep = e.target.closest('[data-ep]');
-    if (ep) playItem(ep.dataset.ep, { startTicks: Number(ep.dataset.pos) });
+    if (ep) playItem(ep.dataset.ep, { startTicks: Number(ep.dataset.pos), peer });
   };
 }
 
@@ -979,19 +1028,22 @@ function mediaBadges(streams) {
   return out;
 }
 
-async function playItem(itemId, { startTicks } = {}) {
-  if (!CAPS.apple) return safariOnly(itemId, startTicks);
+async function playItem(itemId, { startTicks, peer = null } = {}) {
+  if (!CAPS.apple) return safariOnly(itemId, startTicks, peer);
   if (P.opening) return;
   P.opening = true;
   try {
-    const item = await jf(`/Items/${itemId}?${qs({ userId: uid() })}`);
-    if (item.Type === 'Series') { P.opening = false; return openLibraryItem(itemId); }
+    const item = await jf(`/Items/${itemId}?${qs({ userId: uid() })}`, { peer });
+    item._peer = peer;
+    if (item.Type === 'Series') { P.opening = false; return openLibraryItem(itemId, false, peer); }
     if (startTicks === undefined) startTicks = item.UserData?.PlaybackPositionTicks || 0;
     // almost at the end – start over
     if (item.RunTimeTicks && startTicks > item.RunTimeTicks * 0.95) startTicks = 0;
     const wasHidden = $('#player').hidden;
     if (P.item) await stopPlayback(false);
     P.item = item;
+    P.peer = peer;                       // a friend's library: everything goes through /peer/<id>/jf
+    $('#pCast').hidden = !!peer;         // TV casting uses our own Jellyfin
     P.audioIndex = null;
     P.subIndex = null;
     $('#player').hidden = false;
@@ -1024,7 +1076,7 @@ async function loadStream(startSec) {
   if (P.audioIndex === null) P.audioIndex = preferredAudio(item);
   if (P.audioIndex !== null) body.AudioStreamIndex = P.audioIndex;
   if (P.subIndex !== null) body.SubtitleStreamIndex = P.subIndex;
-  const info = await jf(`/Items/${item.Id}/PlaybackInfo?userId=${uid()}`, { method: 'POST', body });
+  const info = await jf(`/Items/${item.Id}/PlaybackInfo?userId=${uid()}`, { method: 'POST', body, peer: P.peer });
   if (info.ErrorCode) throw new Error(info.ErrorCode);
   const ms = info.MediaSources[0];
   P.ms = ms;
@@ -1058,10 +1110,10 @@ async function loadStream(startSec) {
   let url;
   if (ms.SupportsDirectPlay && !ms.TranscodingUrl) {
     P.playMethod = 'DirectPlay';
-    url = `/jf/Videos/${item.Id}/stream?${qs({ static: true, MediaSourceId: ms.Id, PlaySessionId: P.playSessionId, Tag: ms.ETag, ApiKey: state.me.streamToken })}`;
+    url = `${jfBase(P.peer)}/Videos/${item.Id}/stream?${qs({ static: true, MediaSourceId: ms.Id, PlaySessionId: P.playSessionId, Tag: ms.ETag, ApiKey: state.me.streamToken })}`;
   } else {
     P.playMethod = ms.SupportsDirectStream && /TranscodeReasons=(ContainerNotSupported)?(&|$)/.test(ms.TranscodingUrl || '') ? 'DirectStream' : 'Transcode';
-    url = '/jf' + ms.TranscodingUrl;
+    url = jfBase(P.peer) + ms.TranscodingUrl;
   }
 
   // choose subtitles
@@ -1118,6 +1170,7 @@ function showPlayInfo() {
 
 // What is Jellyfin actually doing with picture and sound? (copy or transcode)
 async function refreshPlayInfo() {
+  if (P.peer) return;   // the session list on a friend's server isn't shared – keep the first guess
   if (!P.item || !P.ms) return;
   try {
     const sessions = await jf(`/Sessions?${qs({ deviceId: state.me.deviceId })}`);
@@ -1162,7 +1215,7 @@ function hlsSubtitleTracks() {
 // itself and the server marks the chosen one for it. Image subtitles (PGS) are burned into the picture instead.
 function subtitleUrl(s) {
   const msId = (P.ms && P.ms.Id) || P.item.Id;
-  return `/jf/Videos/${P.item.Id}/${msId}/Subtitles/${s.Index}/0/Stream.vtt`;
+  return `${jfBase(P.peer)}/Videos/${P.item.Id}/${msId}/Subtitles/${s.Index}/0/Stream.vtt`;
 }
 function applySubtitleTrack() {
   const s = P.ms && P.ms.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === P.subIndex);
@@ -1270,11 +1323,11 @@ function playbackBody() {
 }
 async function reportPlayback(kind) {
   if (!P.item || !P.ms) return;
-  try { await jf('/Sessions/Playing' + kind, { method: 'POST', body: playbackBody() }); } catch {}
+  try { await jf('/Sessions/Playing' + kind, { method: 'POST', body: playbackBody(), peer: P.peer }); } catch {}
 }
 async function killEncoding() {
   if (P.playMethod === 'DirectPlay' || !P.playSessionId) return;
-  try { await jf(`/Videos/ActiveEncodings?${qs({ deviceId: state.me.deviceId, playSessionId: P.playSessionId })}`, { method: 'DELETE' }); } catch {}
+  try { await jf(`/Videos/ActiveEncodings?${qs({ deviceId: state.me.deviceId, playSessionId: P.playSessionId })}`, { method: 'DELETE', peer: P.peer }); } catch {}
 }
 
 async function stopPlayback(refresh = true) {
@@ -1319,13 +1372,13 @@ video.addEventListener('ended', () => {
   P.nextTimer = setInterval(() => { n--; upd(); if (n <= 0) { clearInterval(P.nextTimer); playNext(); } }, 1000);
 });
 $('#nextUp').addEventListener('click', playNext);
-function playNext() { clearInterval(P.nextTimer); if (P.nextEp) playItem(P.nextEp.Id, { startTicks: 0 }); }
+function playNext() { clearInterval(P.nextTimer); if (P.nextEp) playItem(P.nextEp.Id, { startTicks: 0, peer: P.peer }); }
 
 async function findNextEpisode(item) {
   if (item.Type !== 'Episode') return;
   P.lastSeriesId = item.SeriesId;
   try {
-    const d = await jf(`/Shows/${item.SeriesId}/Episodes?${qs({ userId: uid(), Fields: 'ParentId' })}`);
+    const d = await jf(`/Shows/${item.SeriesId}/Episodes?${qs({ userId: uid(), Fields: 'ParentId' })}`, { peer: item._peer });
     const eps = d.Items.filter(e => e.ParentIndexNumber > 0);
     const i = eps.findIndex(e => e.Id === item.Id);
     if (i >= 0 && eps[i + 1] && P.item && P.item.Id === item.Id) {
@@ -1359,15 +1412,15 @@ window.addEventListener('beforeunload', () => {
 });
 
 // Playback is only supported in Safari (iPhone, iPad, Mac). Everything else works in every browser.
-function safariOnly(itemId, startTicks) {
+function safariOnly(itemId, startTicks, peer = null) {
   const html = `<div class="detail-body" style="padding-top:56px;text-align:center">
     <h2>Öppna i Safari för att spela</h2>
     <p class="muted" style="max-width:46ch;margin:10px auto 18px">Uppspelningen är byggd för Safari på iPhone, iPad och Mac – det är där Dolby Vision, Atmos och AirPlay fungerar.
     Du kan fortfarande bläddra, beställa och följa nedladdningar här, eller spela upp på tv:n.</p>
-    <div class="actions" style="justify-content:center"><button class="btn btn-primary" id="soCast">📺 Spela på tv</button></div>
+    ${peer ? '' : '<div class="actions" style="justify-content:center"><button class="btn btn-primary" id="soCast">📺 Spela på tv</button></div>'}
   </div>`;
   openModal(html);
-  $('#soCast').addEventListener('click', async () => {
+  $('#soCast')?.addEventListener('click', async () => {
     let start = (startTicks || 0) / 1e7;
     if (startTicks === undefined) {
       try { const it = await jf(`/Items/${itemId}?${qs({ userId: uid() })}`); start = (it.UserData?.PlaybackPositionTicks || 0) / 1e7; } catch {}
@@ -1545,7 +1598,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 function updateMediaSession() {
   if (!('mediaSession' in navigator) || !P.item) return;
   const it = P.item;
-  const poster = posterFor(it.Type === 'Episode' && it.SeriesId ? { Id: it.SeriesId, ImageTags: { Primary: it.SeriesPrimaryImageTag || 'x' } } : it);
+  const poster = posterFor(it.Type === 'Episode' && it.SeriesId ? { Id: it.SeriesId, ImageTags: { Primary: it.SeriesPrimaryImageTag || 'x' }, _peer: it._peer } : it);
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: it.Type === 'Episode' ? it.Name : it.Name,

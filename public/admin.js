@@ -139,7 +139,7 @@ function openAdmin(tab) {
   showAdminTab(ADM.tab);
 }
 const ADMIN_TABS = [
-  ['overview', 'Översikt', '◎'], ['users', 'Användare', '👥'], ['connections', 'Anslutningar', '🔌'],
+  ['overview', 'Översikt', '◎'], ['users', 'Användare', '👥'], ['sharing', 'Delning', '🤝'], ['connections', 'Anslutningar', '🔌'],
   ['jellyfin', 'Jellyfin', '▶'], ['seerr', 'Seerr', '★'], ['radarr', 'Radarr', '🎬'], ['sonarr', 'Sonarr', '📺'],
   ['prowlarr', 'Prowlarr', '🔎'], ['bazarr', 'Bazarr', '💬'], ['qbittorrent', 'qBittorrent', '⇣'],
 ];
@@ -191,6 +191,103 @@ document.addEventListener('click', async e => {
 });
 
 const ADMIN_VIEWS = {
+  // ---------------- sharing libraries with friends (fed.js) ----------------
+  async sharing(c) {
+    let S;
+    try { S = await api('/api/fed/admin/state'); }
+    catch (e) { c.insertAdjacentHTML('beforeend', `<div class="empty">${esc(e.message)}</div>`); return; }
+    const libName = id => (S.libraries.find(l => l.Id === id) || {}).Name || '?';
+    const libChecks = (sel, name) => S.libraries.map(l => `<label class="chk"><input type="checkbox" name="${name}" value="${esc(l.Id)}" ${sel.includes(l.Id) ? 'checked' : ''}> ${esc(l.Name)}</label>`).join('');
+    const n = S.network, u = n.upnp || {};
+    const lanHost = (() => { const x = S.me.urls.find(v => /\/\/(10\.|192\.168\.|172\.)/.test(v)); return x ? new URL(x).hostname : ''; })();
+    let netHtml;
+    if (n.publicHost) netHtml = `<div class="net ok">✓ Din domän <b>${esc(n.publicHost)}</b> används – porten ${n.port} antas vara öppen i routern.</div>`;
+    else if (u.cgnat) netHtml = `<div class="net bad">✗ Din internetleverantör delar din IP-adress med andra (CGNAT), så ingen kan nå din server utifrån. Du kan ändå se det dina vänner delar med dig. Be leverantören om en egen publik IP-adress för att dela själv.</div>`;
+    else if (u.mapped) netHtml = `<div class="net ok">✓ Porten ${u.externalPort || n.port} öppnades automatiskt i routern (${esc(u.router)}, ${esc(u.method)}). Din publika adress är ${esc(n.externalIp)}.</div>`;
+    else if (u.router) netHtml = `<div class="net warn">Routern ${esc(u.router)} (${esc(u.method)}) hittades${n.externalIp ? `, publik adress ${esc(n.externalIp)}` : ''}. Porten öppnas automatiskt när du skapat en inbjudan${u.error ? ` (senast: ${esc(u.error)})` : ''}. Fungerar det inte: öppna port <b>${n.port}</b> (TCP) i routern till <b>${esc(lanHost || 'den här datorn')}</b>.</div>`;
+    else netHtml = `<div class="net warn">Ingen router med automatisk portöppning (UPnP/NAT-PMP) hittades. För att dina vänner ska nå dig: öppna port <b>${n.port}</b> (TCP) i routern till <b>${esc(lanHost || 'den här datorn')}</b>.${n.seenIp || n.externalIp ? ` Din publika adress är ${esc(n.externalIp || n.seenIp)}.` : ''}</div>`;
+    c.insertAdjacentHTML('beforeend', `
+      <section class="adm-card"><div class="adm-card-head"><h3>Din server</h3><p class="muted">Dela bibliotek med vänner som också har Rularr. De ser bara det du väljer, med egna konton och egen tittarhistorik hos dig, och strömmen krypteras hela vägen.</p></div>
+        <div class="adm-card-body">
+          <label class="fld"><span class="fld-name">Namn som vännerna ser</span><span class="row-inline"><input id="fedName" value="${esc(S.me.name)}"><button class="btn" id="fedNameSave">Spara</button></span></label>
+          ${netHtml}
+          <div class="muted small">Adresser i inbjudningar: ${S.me.urls.map(esc).join(', ') || '–'}</div>
+        </div></section>
+      <section class="adm-card"><div class="adm-card-head"><h3>Bjud in en vän</h3><p class="muted">Välj vad som ska delas. Inbjudan gäller i 7 dagar och kan bara användas en gång.</p></div>
+        <div class="adm-card-body">
+          <label class="fld"><span class="fld-name">Vem?</span><input id="invLabel" placeholder="t.ex. Anna"></label>
+          <div class="fld"><span class="fld-name">Bibliotek att dela</span><div class="checks">${libChecks([], 'invLib')}</div></div>
+          <label class="chk"><input type="checkbox" id="invTranscode" checked> Får koda om (behövs för lägre kvalitet när nätet är långsamt)</label>
+          <div class="adm-actions"><button class="btn btn-primary" id="invCreate">Skapa inbjudan</button></div>
+          <div id="invOut"></div>
+          ${S.invites.length ? `<h4>Aktiva inbjudningar</h4>${S.invites.map(i => `<div class="list-row"><b>${esc(i.label || 'Inbjudan')}</b><span class="muted small">${esc(i.libraries.map(libName).join(', '))} · gäller till ${new Date(i.expires).toLocaleDateString(LOCALE)}</span><button class="btn ghost sm" data-inv-del="${esc(i.id)}">Återkalla</button></div>`).join('')}` : ''}
+        </div></section>
+      <section class="adm-card"><div class="adm-card-head"><h3>Gå med i en väns delning</h3><p class="muted">Klistra in inbjudan du fått.</p></div>
+        <div class="adm-card-body">
+          <textarea id="joinCode" rows="3" placeholder="rularr1:…" spellcheck="false"></textarea>
+          <div class="adm-actions"><button class="btn btn-primary" id="joinBtn">Anslut</button><span class="small" id="joinMsg"></span></div>
+        </div></section>
+      <section class="adm-card"><div class="adm-card-head"><h3>Vänner</h3></div>
+        <div class="adm-card-body" id="peerList">${S.peers.length ? '' : '<div class="empty">Inga vänner anslutna än.</div>'}</div></section>`);
+
+    $('#fedNameSave').addEventListener('click', async () => { try { await api('/api/fed/admin/name', { method: 'PUT', body: { name: $('#fedName').value } }); toast('Sparat'); } catch (e) { toast(e.message, true); } });
+    $('#invCreate').addEventListener('click', async e => {
+      const libs = $$('input[name="invLib"]:checked').map(i => i.value);
+      if (!libs.length) return toast('Välj minst ett bibliotek', true);
+      e.target.disabled = true;
+      try {
+        const r = await api('/api/fed/admin/invite', { method: 'POST', body: { label: $('#invLabel').value, libraries: libs, allowTranscode: $('#invTranscode').checked } });
+        $('#invOut').innerHTML = `<div class="invite"><textarea readonly rows="3" id="invCode" spellcheck="false">${esc(r.code)}</textarea>
+          <div class="adm-actions"><button class="btn" id="invCopy">Kopiera</button>${navigator.share ? '<button class="btn" id="invShare">Dela…</button>' : ''}
+          <span class="muted small">Skicka koden till din vän – hen klistrar in den under Inställningar → Delning i sin Rularr.</span></div></div>`;
+        $('#invCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.code); toast('Kopierad'); } catch { $('#invCode').select(); document.execCommand('copy'); toast('Kopierad'); } });
+        $('#invShare')?.addEventListener('click', () => navigator.share({ title: 'Rularr', text: r.code }).catch(() => {}));
+      } catch (err) { toast(err.message, true); }
+      e.target.disabled = false;
+    });
+    c.addEventListener('click', async e => {
+      const d = e.target.closest('[data-inv-del]');
+      if (d) { await api(`/api/fed/admin/invite/${d.dataset.invDel}`, { method: 'DELETE' }).catch(() => {}); showAdminTab('sharing'); }
+    });
+    $('#joinBtn').addEventListener('click', async e => {
+      e.target.disabled = true; $('#joinMsg').textContent = 'Ansluter…';
+      try {
+        const p = await api('/api/fed/admin/join', { method: 'POST', body: { code: $('#joinCode').value } });
+        toast(`Ansluten till ${p.name}`);
+        showAdminTab('sharing');
+      } catch (err) { $('#joinMsg').textContent = '✗ ' + err.message; }
+      e.target.disabled = false;
+    });
+
+    const list = $('#peerList');
+    for (const p of S.peers) {
+      const share = p.share || { libraries: [], allowTranscode: true };
+      const ok = p.lastSeen && !p.lastError;
+      const card = document.createElement('div');
+      card.className = 'peer-card';
+      card.innerHTML = `<div class="peer-head"><span class="peer-dot ${ok ? 'ok' : ''}"></span><b>${esc(p.name)}</b>${p.label && p.label !== p.name ? `<span class="muted small">(${esc(p.label)})</span>` : ''}
+          <span class="muted small">${p.lastError ? '✗ ' + esc(p.lastError) : p.lastSeen ? 'senast kontakt ' + relTime(p.lastSeen) : ''}</span></div>
+        <div class="muted small">Delar med dig: ${p.remote && p.remote.libraries.length ? esc(p.remote.libraries.map(l => l.Name).join(', ')) : 'inget'}</div>
+        <div class="fld"><span class="fld-name">Du delar med ${esc(p.name)}</span><div class="checks">${libChecks(share.libraries, 'share-' + p.id)}</div></div>
+        <label class="chk"><input type="checkbox" data-tr ${share.allowTranscode !== false ? 'checked' : ''}> Får koda om</label>
+        ${p.viewers.length ? `<div class="muted small">Tittar hos dig: ${esc(p.viewers.join(', '))}</div>` : ''}
+        <div class="adm-actions"><button class="btn btn-primary" data-save>Spara delning</button><button class="btn ghost" data-refresh>Uppdatera</button><button class="btn ghost btn-danger" data-remove>Ta bort</button><span class="small" data-msg></span></div>`;
+      list.appendChild(card);
+      card.querySelector('[data-save]').addEventListener('click', async () => {
+        const libs = [...card.querySelectorAll(`input[name="share-${CSS.escape(p.id)}"]:checked`)].map(i => i.value);
+        try {
+          const r = await api(`/api/fed/admin/peer/${p.id}/share`, { method: 'PUT', body: { libraries: libs, allowTranscode: card.querySelector('[data-tr]').checked } });
+          card.querySelector('[data-msg]').textContent = r.warning ? '⚠ ' + r.warning : '✓ Sparat';
+        } catch (err) { toast(err.message, true); }
+      });
+      card.querySelector('[data-refresh]').addEventListener('click', async () => { try { await api(`/api/fed/admin/peer/${p.id}/refresh`, { method: 'POST' }); showAdminTab('sharing'); } catch (err) { toast(err.message, true); } });
+      card.querySelector('[data-remove]').addEventListener('click', async () => {
+        if (!confirm(`Sluta dela med ${p.name}? Ni ser inte längre varandras bibliotek.`)) return;
+        try { await api(`/api/fed/admin/peer/${p.id}`, { method: 'DELETE' }); showAdminTab('sharing'); } catch (err) { toast(err.message, true); }
+      });
+    }
+  },
+
   async overview(c) {
     const grid = document.createElement('div');
     grid.className = 'svc-grid';
@@ -399,7 +496,7 @@ const ADMIN_VIEWS = {
     card.className = 'adm-card';
     card.innerHTML = `<div class="adm-card-head"><h3>Indexerare</h3><p class="muted">I prioritetsordning – överst föredras när flera har samma utgåva. Dra för att ändra ordning. Synkas automatiskt till Radarr och Sonarr.</p></div>
       <div class="adm-card-body"><div class="spinner sm"></div></div>
-      <div class="adm-actions" id="prioBar" hidden><button class="btn primary" id="prioSave">Spara ordning</button><button class="btn ghost" id="prioReset">Ångra</button><span class="muted small" id="prioMsg"></span></div>`;
+      <div class="adm-actions" id="prioBar" hidden><button class="btn btn-primary" id="prioSave">Spara ordning</button><button class="btn ghost" id="prioReset">Ångra</button><span class="muted small" id="prioMsg"></span></div>`;
     c.appendChild(card);
     const [idx, status] = await Promise.all([svc('prowlarr', '/indexer'), svc('prowlarr', '/indexerstatus').catch(() => [])]);
     const failing = new Set(status.map(s => s.indexerId));
@@ -605,7 +702,7 @@ function addIndexerCard(c, existing) {
     box.innerHTML = `<div class="idx-item"><b>${esc(def.name)}</b> <span class="muted small">${esc(def.privacy === 'public' ? 'öppen – inget konto behövs' : def.privacy === 'private' ? 'privat' : 'halvprivat')}${def.description ? ' · ' + esc(def.description) : ''}</span>
       ${fields.map(f => `<label class="fld"><span>${esc(f.label || f.name)}${f.helpText ? ` <small class="muted">${esc(f.helpText)}</small>` : ''}</span>
         <input data-f="${esc(f.name)}" type="${f.type === 'password' ? 'password' : 'text'}" autocomplete="off"></label>`).join('')}
-      <div class="adm-actions"><button class="btn primary" id="idxSave">${names.has(def.name) ? 'Finns redan' : 'Testa och lägg till'}</button><span class="small" id="idxMsg"></span></div></div>`;
+      <div class="adm-actions"><button class="btn btn-primary" id="idxSave">${names.has(def.name) ? 'Finns redan' : 'Testa och lägg till'}</button><span class="small" id="idxMsg"></span></div></div>`;
     if (names.has(def.name)) $('#idxSave').disabled = true;
     $('#idxSave').addEventListener('click', async () => {
       const values = Object.fromEntries([...box.querySelectorAll('[data-f]')].map(i => [i.dataset.f, i.value.trim()]));

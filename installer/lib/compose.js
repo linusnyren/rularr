@@ -124,11 +124,21 @@ function generate(a) {
   if (on('flaresolverr')) L.push('  flaresolverr:', '    image: ghcr.io/flaresolverr/flaresolverr:latest', '    restart: unless-stopped', '    environment:', '      TZ: ${TZ}', '      LOG_LEVEL: info');
 
   // Rularr – finds the API keys itself in ./config (mounted read-only)
-  L.push('  rularr:', `    image: ${a.rularrImage}`, '    restart: unless-stopped', '    environment:', '      TZ: ${TZ}', '      JELLYFIN_URL: http://jellyfin:8096');
-  if (on('seerr')) L.push('      SEERR_URL: http://seerr:5055');
-  if (on('qbittorrent')) L.push(`      QBIT_URL: http://${qbHost}:8080`, '      QBIT_USER: ${ADMIN_USER}', '      QBIT_PASS: ${QBIT_PASSWORD}');
-  for (const id of ['radarr', 'sonarr', 'prowlarr', 'bazarr']) if (on(id)) L.push(`      ${id.toUpperCase()}_URL: http://${id}:${SERVICES[id].port}`);
-  L.push('    ports:', `      - "${P('rularr')}:8585"`, '    volumes:', '      - '+home+'/config/rularr:/data');
+  // Linux: Rularr on the host network – needed to open the router port for library sharing (UPnP) and to find
+  // TVs (DLNA); it then reaches the services on their published ports. Docker Desktop (Windows/macOS) has no real
+  // host networking, so there Rularr stays on the stack's network and is told the computer's address.
+  const hostNet = !!a.hostNetwork;
+  const svcUrl = (id, port) => hostNet ? `http://127.0.0.1:${P(id)}` : `http://${id}:${port}`;
+  L.push('  rularr:', `    image: ${a.rularrImage}`, '    restart: unless-stopped');
+  if (hostNet) L.push('    network_mode: host');
+  L.push('    environment:', '      TZ: ${TZ}', `      JELLYFIN_URL: ${svcUrl('jellyfin', 8096)}`);
+  if (hostNet) L.push(`      PORT: "${P('rularr')}"`);
+  else if (a.hostIp) L.push(`      PUBLIC_URL: http://${a.hostIp}:${P('rularr')}`);
+  if (on('seerr')) L.push(`      SEERR_URL: ${svcUrl('seerr', 5055)}`);
+  if (on('qbittorrent')) L.push(`      QBIT_URL: ${hostNet ? `http://127.0.0.1:${P('qbittorrent')}` : `http://${qbHost}:8080`}`, '      QBIT_USER: ${ADMIN_USER}', '      QBIT_PASS: ${QBIT_PASSWORD}');
+  for (const id of ['radarr', 'sonarr', 'prowlarr', 'bazarr']) if (on(id)) L.push(`      ${id.toUpperCase()}_URL: ${svcUrl(id, SERVICES[id].port)}`);
+  if (!hostNet) L.push('    ports:', `      - "${P('rularr')}:8585"`);
+  L.push('    volumes:', '      - '+home+'/config/rularr:/data');
   // Rularr reads the API keys from the services' settings
   if (vol) for (const v of volumes.filter(v => v.endsWith('-config'))) L.push(`      - ${v}:/arr-config/${v.replace(/-config$/, '')}:ro`);
   else L.push('      - '+home+'/config:/arr-config:ro');

@@ -31,6 +31,9 @@ function baseAnswers() {
   if (process.env.RULARR_MEDIA_DIR) a.mediaDir = process.env.RULARR_MEDIA_DIR;
   // Windows (Docker Desktop): the services' databases in Docker volumes instead of on the Windows drive
   a.configVolumes = process.env.RULARR_HOST_OS === 'windows' || process.env.RULARR_CONFIG_VOLUMES === '1';
+  // host networking for Rularr only where Docker has it for real (Linux)
+  a.hostNetwork = !['windows', 'mac'].includes(process.env.RULARR_HOST_OS || '') && process.env.RULARR_HOST_NETWORK !== '0';
+  a.hostIp = process.env.RULARR_HOST || '';
   if (process.env.RULARR_IMAGE) a.rularrImage = process.env.RULARR_IMAGE;
   if (process.env.RULARR_PROJECT) a.project = process.env.RULARR_PROJECT;
   if (process.env.RULARR_PORT_OFFSET) a.portOffset = Number(process.env.RULARR_PORT_OFFSET);
@@ -131,7 +134,7 @@ function web() {
       if (running) return json(409, { error: 'Installationen pågår redan' });
       let body = ''; for await (const c of req) body += c;
       const { a } = baseAnswers(); const inp = JSON.parse(body || '{}');
-      const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, indexers: { ...a.indexers, ...(inp.indexers || {}) }, hwaccel: a.hwaccel, configVolumes: a.configVolumes };
+      const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, indexers: { ...a.indexers, ...(inp.indexers || {}) }, hwaccel: a.hwaccel, configVolumes: a.configVolumes, hostNetwork: a.hostNetwork, hostIp: a.hostIp };
       if (process.env.RULARR_DIR) { ans.installDir = process.env.RULARR_DIR; ans.hostDir = a.hostDir; } // the folder is mounted – must not change here
       const errors = validate(ans);
       if (errors.length) return json(400, { errors });

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Share libraries with friends:** Rularr servers connect with an invite code – no domain, VPN or certificate
+  authority needed (each server has its own certificate, pinned via the invite). Choose per friend which libraries
+  they see; each person gets a restricted Jellyfin account with their own watch history. Friends' libraries appear
+  as home rows, library tabs and search results, and play with AirPlay, subtitles and automatic quality.
+  See [docs/sharing.md](docs/sharing.md)
+- The router port is opened automatically (UPnP or NAT-PMP) when sharing is used; the public address is detected
+  and friends are told when it changes. CGNAT is detected and explained
+- Installer: Rularr uses host networking on Linux (sharing and DLNA casting), and Docker Desktop installs announce
+  the computer's address
+
 ## 2.1.0 – 2026-11-30
 
 ### Playback

@@ -15,6 +15,8 @@ const createAdmin = require('./admin');
 const createSubprep = require('./subprep');
 const createShowcase = require('./showcase');
 const createRatings = require('./ratings');
+const createFed = require('./fed');
+const createUpnp = require('./upnp');
 
 const CFG = {
   port: Number(process.env.PORT || 8585),
@@ -48,6 +50,9 @@ function applyConfig() {
     defaultQuality: e.general.defaultQuality || 'auto',
     loginShowcase: e.general.loginShowcase || 'lan',
     imdbRatings: e.general.imdbRatings !== false && e.general.imdbRatings !== 'false',
+    fedUpnp: e.general.fedUpnp !== false && e.general.fedUpnp !== 'false',
+    fedPort: Number(e.general.fedPort) || 0,
+    fedUrl: e.general.fedUrl || '',
     setupDone: e.setupDone,
   });
   try { CFG.castIface = process.env.CAST_IFACE || new URL(CFG.publicUrl).hostname; } catch {}
@@ -176,7 +181,7 @@ function logStream(req, s, subpath, status, ms, bytes) {
   playlog(`[stream] ${s ? s.name : '?'} ${ua} ${req.method} ${p} ${req.headers.range ? '(' + req.headers.range + ') ' : ''}→ ${status} ${bytes != null ? Math.round(bytes / 1024) + 'kB ' : ''}${ms}ms`);
 }
 
-async function jellyfinProxy(req, res, s, subpath) {
+async function jellyfinProxy(req, res, s, subpath, opts = {}) {
   const t0 = Date.now();
   const pi = subpath.match(/^\/Items\/([0-9a-f]{32})(\/PlaybackInfo)?\?/i);
   if (pi) subprep.prioritize(pi[1]);
@@ -237,7 +242,8 @@ async function jellyfinProxy(req, res, s, subpath) {
     if (req.headers[h]) headers[h] = req.headers[h];
   }
   let body;
-  if (!['GET', 'HEAD'].includes(req.method)) body = await readBody(req, 5e6);
+  if (opts.body !== undefined) body = opts.body;
+  else if (!['GET', 'HEAD'].includes(req.method)) body = await readBody(req, 5e6);
   let done = false;
   res.on('finish', () => { done = true; logStream(req, s, subpath, res.statusCode, Date.now() - t0, Number(res.getHeader('content-length')) || null); });
   res.on('close', () => { if (!done) logStream(req, s, subpath, 'ABORTED', Date.now() - t0, null); });
@@ -486,7 +492,7 @@ function publicUser(s) {
   return {
     name: s.name, userId: s.userId, isAdmin: s.isAdmin, deviceId: s.deviceId, hasSeerr: !!s.seerrUserId, streamToken: s.token,
     // which parts are enabled – the page hides what isn't there
-    features: { seerr: !!(CFG.seerr && CFG.seerrKey), downloads: !!CFG.qbit, activity: !!CFG.jellyfinKey, tvCast: true },
+    features: { seerr: !!(CFG.seerr && CFG.seerrKey), downloads: !!CFG.qbit, activity: !!CFG.jellyfinKey, tvCast: true, sharing: fed.enabled() },
     defaultQuality: CFG.defaultQuality,
   };
 }
@@ -526,6 +532,16 @@ function serveStatic(req, res, pathname) {
 // ---------- activity: what others are watching ----------
 const ITEM_KEYS = ['Id', 'Name', 'Type', 'SeriesName', 'SeriesId', 'ParentIndexNumber', 'IndexNumber', 'ProductionYear', 'ImageTags', 'SeriesPrimaryImageTag', 'ParentThumbItemId', 'ParentThumbImageTag', 'BackdropImageTags', 'ParentBackdropItemId', 'ParentBackdropImageTags', 'RunTimeTicks'];
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
+// Jellyfin API with Rularr's admin key (any method)
+async function jfApi(method, p, body) {
+  const r = await fetch(CFG.jellyfin + p, {
+    method, headers: { Authorization: `MediaBrowser Client="Rularr", Device="Rularr", DeviceId="rularr-server", Version="${VERSION}", Token="${CFG.jellyfinKey}"`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) throw Object.assign(new Error(`Jellyfin ${r.status} ${(await r.text()).slice(0, 120)}`), { status: 502 });
+  const t = await r.text();
+  try { return t ? JSON.parse(t) : null; } catch { return t; }
+}
 async function jfAdmin(p) {
   const r = await fetch(CFG.jellyfin + p, { headers: { Authorization: `MediaBrowser Token="${CFG.jellyfinKey}"` } });
   if (!r.ok) throw Object.assign(new Error(`Jellyfin ${r.status}`), { status: 502 });
@@ -583,6 +599,22 @@ async function activityApi(req, res, s) {
 
 const admin = createAdmin({ config, send, readBody });
 const subprep = createSubprep({ CFG });
+const fed = createFed({ CFG, jfApi, jellyfinProxy, send, readJson, readBody, VERSION });
+// UPnP: read the public address regularly; open the port only when sharing is in use and there's no domain set up
+// (with a domain, the port is assumed to be forwarded already)
+const upnp = createUpnp();
+async function upnpTick() {
+  await upnp.refresh();
+  fed.net.upnp = upnp.state;
+  if (upnp.state.externalIp && !upnp.state.cgnat) fed.net.externalIp = upnp.state.externalIp;
+  if (CFG.fedUpnp && !CFG.publicHost && fed.active()) {
+    const lan = fed.lanAddr();
+    if (lan) await upnp.map(Number(CFG.fedPort || lan.port), lan.host, lan.port);
+  }
+  fed.announce();
+}
+setTimeout(upnpTick, 15e3);
+setInterval(upnpTick, 30 * 60e3);
 
 // ---------- casting ----------
 const cast = createCast({ CFG, jfAuthHeader });
@@ -621,14 +653,19 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, serverName: j.ServerName });
       } catch (e) { return send(res, 400, { error: `Når inte Jellyfin på ${u}: ${e.cause?.code || e.message}` }); }
     }
+    // other Rularr servers (library sharing) – only over TLS
+    if (p.startsWith('/fed/')) {
+      if (!req.socket.encrypted) return send(res, 403, { error: 'kräver https' });
+      return await fed.handlePeer(req, res, p);
+    }
     if (p === '/api/login' && req.method === 'POST') return await login(req, res);
     if (p === '/api/logout' && req.method === 'POST') return await logout(req, res);
 
-    if (p.startsWith('/api/') || p.startsWith('/jf/')) {
+    if (p.startsWith('/api/') || p.startsWith('/jf/') || p.startsWith('/peer/')) {
       let s = getSession(req);
       // AirPlay/Chromecast receivers fetch the stream themselves without a cookie, but the URL
       // contains the user's Jellyfin token (like Jellyfin itself) — accept it for video paths.
-      if (!s && /^\/jf\/videos\//i.test(p)) {
+      if (!s && /^\/(jf|peer\/[\w-]+\/jf)\/videos\//i.test(p)) {
         const t = url.searchParams.get('ApiKey') || url.searchParams.get('api_key') || url.searchParams.get('apiKey');
         if (t) for (const v of sessions.values()) if (v.token === t) { s = v; break; }
       }
@@ -640,6 +677,10 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
       if (p.startsWith('/jf/')) return await jellyfinProxy(req, res, s, req.url.slice(3));
+      let pm;
+      if ((pm = req.url.match(/^\/peer\/([\w-]+)\/jf(\/.*)$/))) return await fed.proxyToPeer(req, res, s, pm[1], pm[2]);
+      if (p.startsWith('/api/fed/admin/')) return await fed.handleAdmin(req, res, s, p.slice('/api/fed/admin'.length));
+      if (p.startsWith('/api/fed/')) return await fed.handleUser(req, res, s, p.slice('/api/fed'.length));
       if (p.startsWith('/api/seerr/')) return await seerrApi(req, res, s, p.slice('/api/seerr'.length), url);
       if (p.startsWith('/api/qbit/')) return await qbitApi(req, res, s, p.slice('/api/qbit'.length));
       if (p === '/api/activity') return await activityApi(req, res, s);
@@ -663,30 +704,41 @@ server.requestTimeout = 0; // long video streams
 // The same port for http (home network) and https (from outside, if there's a certificate in /data/certs/rularr).
 // The first byte decides: 0x16 = TLS handshake → https, otherwise plain http.
 const CERT_DIR = process.env.CERT_DIR || path.join(CFG.dataDir, 'certs', 'rularr');
-let httpsServer = null, certStamp = '';
+// Two certificates on the same port: Rularr's own self-signed one (default – used by friends' Rularr servers, which
+// pin it) and, if present, the Let's Encrypt one for the public domain (browsers ask for it by name via SNI).
+const tls = require('node:tls');
+let httpsServer = null, certStamp = '', leContext = null;
+function ensureHttps() {
+  const own = fed.tlsContext();
+  if (httpsServer || (!own && !leContext)) return;
+  const ownContext = own ? tls.createSecureContext({ key: own.key, cert: own.cert }) : null;
+  // without SNI (connecting by IP) the default certificate applies: our own if we have one
+  const def = own ? { key: own.key, cert: own.cert } : { key: fs.readFileSync(path.join(CERT_DIR, 'privkey.pem')), cert: fs.readFileSync(path.join(CERT_DIR, 'fullchain.pem')) };
+  httpsServer = https.createServer({
+    ...def,
+    SNICallback: (name, cb) => cb(null, leContext && CFG.publicHost && String(name).toLowerCase() === CFG.publicHost ? leContext : (ownContext || leContext)),
+  }, (req, res) => server.emit('request', req, res));
+  httpsServer.requestTimeout = 0;
+}
 function loadCert() {
   try {
     const crt = path.join(CERT_DIR, 'fullchain.pem'), key = path.join(CERT_DIR, 'privkey.pem');
     const stamp = String(fs.statSync(crt).mtimeMs) + String(fs.statSync(key).mtimeMs);
     if (stamp === certStamp) return;
-    const opts = { cert: fs.readFileSync(crt), key: fs.readFileSync(key) };
-    if (httpsServer) httpsServer.setSecureContext(opts);
-    else {
-      httpsServer = https.createServer(opts, (req, res) => server.emit('request', req, res));
-      httpsServer.requestTimeout = 0;
-    }
+    leContext = tls.createSecureContext({ cert: fs.readFileSync(crt), key: fs.readFileSync(key) });
     certStamp = stamp;
     console.log('https: certificate loaded');
   } catch (e) {
-    if (!httpsServer) console.log('https: no certificate yet (' + e.code + ')');
+    if (!leContext) console.log('https: no Let\'s Encrypt certificate (' + e.code + ')' + (fed.tlsContext() ? ' – own certificate for sharing' : ''));
   }
+  ensureHttps();
 }
 loadCert();
 setInterval(loadCert, 60e3); // cheap check; only reloads when the file changed
 // plain http to the public name → send to https
 server.prependListener('request', (req, res) => {
   const host = (req.headers.host || '').split(':')[0].toLowerCase();
-  if (!req.socket.encrypted && CFG.publicHost && host === CFG.publicHost && httpsServer) {
+  if (!req.socket.encrypted && CFG.publicHost && host === CFG.publicHost && leContext) {
     res.writeHead(301, { Location: `https://${req.headers.host}${req.url}` });
     res.end();
     req.mhHandled = true;

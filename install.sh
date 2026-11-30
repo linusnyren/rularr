@@ -82,6 +82,7 @@ TZ_NAME="${TZ_NAME:-Europe/Stockholm}"
 $DOCKER pull -q "$INSTALLER_IMAGE" >/dev/null 2>&1 || info "($(m "kunde inte hämta" "couldn't download") $INSTALLER_IMAGE – $(m "använder lokal version om den finns" "using a local copy if there is one"))"
 ARGS=(--rm --name rularr-installer -v /var/run/docker.sock:/var/run/docker.sock -v "$DIR:$DIR"
       -e "RULARR_DIR=$DIR" -e "RULARR_HOST=$HOST_IP" -e "TZ=$TZ_NAME" -e "RULARR_IMAGE=$RULARR_IMAGE" -e "RULARR_LANG=${LOC:-en_US}")
+[ "$OS" = "Darwin" ] && ARGS+=(-e RULARR_HOST_OS=mac)
 [ -n "${RULARR_PORT_OFFSET:-}" ] && ARGS+=(-e "RULARR_PORT_OFFSET=$RULARR_PORT_OFFSET")
 [ -n "${RULARR_PROJECT:-}" ] && ARGS+=(-e "RULARR_PROJECT=$RULARR_PROJECT")
 # graphics for hardware acceleration in Jellyfin (Intel/AMD)
