@@ -28,6 +28,15 @@ What the script does:
 ### Windows notes
 
 - Media folders can be anywhere, e.g. `D:\Media` or an external drive. Write the full path with the drive letter.
+- The services' own settings and databases are stored in **Docker volumes**, not on your Windows drive: SQLite
+  (used by Jellyfin, Radarr, Sonarr, Prowlarr, Bazarr and Seerr) can't lock files reliably on Windows drives shared
+  into Docker, which leads to *database is locked* errors and corrupted databases. Your media and downloads stay on
+  the Windows drive. List the volumes with `docker volume ls`; back one up with
+  `docker run --rm -v rularr_radarr-config:/v -v ${PWD}:/b alpine tar czf /b/radarr-config.tgz -C /v .`
+- Imports from downloads to the library are **copies** on Windows drives (hardlinks don't work through Docker
+  Desktop), so keep some free space – seeding torrents take room twice until they're removed.
+- Jellyfin doesn't notice new files on Windows drives by itself; Radarr and Sonarr are set up to tell it after every
+  import, and Jellyfin also scans on a schedule.
 - The generated `docker-compose.yml` works from PowerShell too: `cd $HOME\rularr; docker compose up -d`.
 - Hardware transcoding (Intel Quick Sync / AMD) isn't available to Jellyfin in Docker Desktop – it transcodes with the
   CPU. Most playback in Rularr doesn't need transcoding at all.
@@ -75,7 +84,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /opt/rularr:/opt
 |---|---|
 | Jellyfin | Startup wizard (Swedish metadata), admin account, *Filmer* (`/data/media/movies`) and *Serier* (`/data/media/tv`), hardware acceleration (`/dev/dri`) when available |
 | qBittorrent | Your account, downloads to `/data/torrents` |
-| Radarr / Sonarr | Root folder + qBittorrent download client (category `radarr`/`sonarr`) |
+| Radarr / Sonarr | Root folder, qBittorrent download client (category `radarr`/`sonarr`), and a Jellyfin connection that refreshes the library after every import |
 | Prowlarr | Full sync to Radarr and Sonarr, FlareSolverr proxy (tag `flaresolverr`) |
 | Bazarr | Radarr + Sonarr, language profile *Swedish* (sv + en), subtitle providers, ignores embedded image subtitles |
 | Seerr | Signed in with your Jellyfin account, libraries enabled, Radarr and Sonarr (1080p profile) |
@@ -145,10 +154,15 @@ cd /opt/rularr && docker compose pull && docker compose up -d
 
 Windows (PowerShell): `cd $HOME\rularr; docker compose pull; docker compose up -d`
 
+## Running the installer again
+
+It's safe: existing settings are kept and only missing pieces are added (e.g. after enabling another service).
+
 ## Uninstalling
 
 ```bash
 cd /opt/rularr && docker compose down
 ```
 
-Your media folder is never touched. Remove `/opt/rularr` if you also want to delete all settings.
+Your media folder is never touched. Remove `/opt/rularr` if you also want to delete all settings – on Windows also
+`docker compose down -v` (removes the services' volumes).

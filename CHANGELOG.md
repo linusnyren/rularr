@@ -8,6 +8,13 @@
   installer translates Windows paths (`C:\…`, `D:\Media`) to Docker Desktop's own paths and writes a compose file that
   also works from PowerShell
 - Installer: `RULARR_PORT_OFFSET` / `RULARR_PROJECT` for running next to existing services
+- Windows: services' settings/databases in Docker volumes (SQLite is unreliable on Windows drives shared into Docker);
+  qBittorrent is pre-configured inside its volume and API keys are read from the volumes
+- Radarr/Sonarr get a Jellyfin connection that refreshes the library after imports, upgrades, renames and deletes
+- Fixed: Bazarr could refuse its settings when the random container ID looked like a number (e.g. `297e83520417` = ∞);
+  Bazarr now gets a fixed hostname
+- Fixed: media folders created inside the install folder were owned by root, so Radarr/Sonarr couldn't add them;
+  ownership is now set only on the folders the installer creates (never recursively on an existing library)
 
 ## 2.0.0 – Rularr
 
