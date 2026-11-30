@@ -40,6 +40,10 @@ async function waitForFile(read, re, timeout = 180000) {
   return null;
 }
 
+// Öppna sökkällor med filmer och serier som installationen lägger till (om de svarar).
+const PUBLIC_INDEXERS = ['The Pirate Bay', 'YTS', 'EZTV', '1337x', 'LimeTorrents', 'TorrentDownload', 'Torrent Downloads', 'kickasstorrents.to', 'Uindex', 'TorrentProject2', 'Nyaa.si', 'Internet Archive'];
+const CLOUDFLARE = new Set(['1337x']);   // kräver FlareSolverr
+
 module.exports = async function wire(a, ctx, log) {
   const { dir, qbHost, on, base } = ctx;
   const readConfig = ctx.readConfig || ((id, rel) => fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8')); // base(id) → http://<värd>:<port>
@@ -167,6 +171,57 @@ module.exports = async function wire(a, ctx, log) {
     });
   }
 
+  // ---------- Prowlarr: sökkällor ----------
+  // Öppna sökkällor för filmer och serier – var och en testas, bara de som svarar läggs till.
+  // Privata (t.ex. TorrentLeech) med användarens uppgifter; misslyckas inloggningen sparas de ändå
+  // (avstängda) så att det räcker att rätta uppgifterna i Prowlarr.
+  const idx = a.indexers || {};
+  if (on('prowlarr') && keys.prowlarr && (idx.public || (idx.private || []).length)) {
+    await step('Prowlarr: sökkällor', async () => {
+      const B = base('prowlarr') + '/api/v1';
+      const H = { 'X-Api-Key': keys.prowlarr };
+      const schema = (await http(B + '/indexer/schema', { headers: H, timeout: 60000 })).json;
+      const existing = new Set((await http(B + '/indexer', { headers: H })).json.map(i => i.name));
+      const profile = ((await http(B + '/appprofile', { headers: H })).json[0] || {}).id || 1;
+      const fsTag = on('flaresolverr') ? ((await http(B + '/tag', { headers: H })).json.find(t => t.label === 'flaresolverr') || {}).id : null;
+      const build = (def, values = {}) => {
+        const s = JSON.parse(JSON.stringify(def));
+        for (const f of s.fields) {
+          if (f.name in values) f.value = values[f.name];
+          else if (f.name === 'baseUrl' && f.value == null && f.selectOptions && f.selectOptions[0]) f.value = f.selectOptions[0].value;
+        }
+        return { ...s, name: def.name, enable: true, appProfileId: profile, priority: 25, tags: fsTag != null && CLOUDFLARE.has(def.name) ? [fsTag] : [] };
+      };
+      const added = [], skipped = [];
+      if (idx.public) {
+        // testas parallellt – en sökkälla som inte svarar ska inte få resten att vänta
+        await Promise.all(PUBLIC_INDEXERS.map(async name => {
+          const def = schema.find(s => s.name === name);
+          if (!def || existing.has(name)) return;
+          if (CLOUDFLARE.has(name) && fsTag == null) { skipped.push(name + ' (kräver FlareSolverr)'); return; }
+          try { await http(B + '/indexer', { method: 'POST', headers: H, body: build(def), timeout: 60000 }); added.push(name); }
+          catch { skipped.push(name); }
+        }));
+      }
+      for (const p of idx.private || []) {
+        const def = schema.find(s => s.name.toLowerCase() === String(p.name).toLowerCase());
+        if (!def) { result.manual.push(`Prowlarr: hittade ingen sökkälla som heter ${p.name}`); continue; }
+        if (existing.has(def.name)) continue;
+        try { await http(B + '/indexer', { method: 'POST', headers: H, body: build(def, p.fields), timeout: 90000 }); added.push(def.name); }
+        catch (e) {
+          const raw = (e.json && Array.isArray(e.json) && e.json[0] && e.json[0].errorMessage) || e.message.slice(0, 160);
+          const msg = raw.split(/Error:\s*/).filter(Boolean).pop().trim() || raw;   // "… Error: Error: Invalid Username/password" → det viktiga
+          try { await http(B + '/indexer?forceSave=true', { method: 'POST', headers: H, body: { ...build(def, p.fields), enable: false }, timeout: 30000 }); } catch {}
+          result.manual.push(`${def.name}: ${msg} – rätta uppgifterna i Prowlarr (sökkällan är sparad men avstängd)`);
+        }
+      }
+      if (added.length) log('cmd', 'Sökkällor tillagda: ' + added.join(', '));
+      if (skipped.length) log('cmd', 'Svarade inte just nu (hoppades över): ' + skipped.join(', '));
+      // synka direkt till Radarr/Sonarr i stället för att vänta på Prowlarrs schema
+      try { await http(B + '/command', { method: 'POST', headers: H, body: { name: 'ApplicationIndexerSync' } }); } catch {}
+    });
+  }
+
   // ---------- Bazarr ----------
   if (on('bazarr') && keys.bazarr) {
     await step('Bazarr: koppla Radarr/Sonarr, svenska och engelska undertexter', async () => {
@@ -219,3 +274,4 @@ module.exports = async function wire(a, ctx, log) {
   }
   return result;
 };
+module.exports.PUBLIC_INDEXERS = PUBLIC_INDEXERS;

@@ -27,6 +27,7 @@ function defaults() {
     password: '',
     portOffset: 0,
     vpn: { enabled: false, provider: 'mullvad', privateKey: '', addresses: '', countries: 'Sweden' },
+    indexers: { public: true, private: [] },   // öppna sökkällor + privata med användarens uppgifter
     hwaccel: { dri: false, renderGid: null },
     rularrImage: 'ghcr.io/linusnyren/rularr:latest',
   };

@@ -53,6 +53,7 @@ In the wizard you choose:
 | Folders | Where your media and downloads live |
 | Account | One username + password used for Jellyfin, qBittorrent and Seerr – and therefore Rularr |
 | VPN | Optional: route all torrent traffic through WireGuard (Mullvad, Proton, NordVPN, IVPN, Surfshark … via gluetun) |
+| Indexers | Public indexers added automatically (on by default), plus any private ones you have an account with – search among all ~550 private torrent indexers Prowlarr supports and fill in what they need (username/password, API key, passkey or cookie) |
 
 Then the installer writes `docker-compose.yml` and `.env`, starts everything and connects the services
 ([what exactly](#what-the-installer-configures)). It usually takes a few minutes the first time (downloading images).
@@ -90,8 +91,11 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /opt/rularr:/opt
 | Seerr | Signed in with your Jellyfin account, libraries enabled, Radarr and Sonarr (1080p profile) |
 | Rularr | All addresses; API keys are read from the mounted config folder |
 
-The only thing left for you: **add indexers in Prowlarr** (which sources to search is your choice). They sync to
-Radarr and Sonarr automatically.
+Indexers: public ones for movies and TV (The Pirate Bay, YTS, EZTV, LimeTorrents, 1337x with FlareSolverr …) are
+each tested and only added if they respond; private ones are added with your details – if the login fails they're
+saved *disabled* and listed at the end, so you only need to fix the details in Prowlarr. Everything syncs to Radarr
+and Sonarr. More can be added any time under **⚙︎ Settings → Prowlarr** in Rularr. You're responsible for following
+copyright law and each site's rules where you live.
 
 > **Passwords with å/ä/ö:** Radarr and Sonarr cannot sign in to qBittorrent with non-ASCII passwords. If yours has
 > such characters, qBittorrent gets its own random password (shown at the end and stored as `QBIT_PASSWORD` in `.env`).

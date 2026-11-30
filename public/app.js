@@ -25,7 +25,12 @@ async function api(path, { method = 'GET', body, raw } = {}) {
   if (r.status === 401 && !path.startsWith('/api/login')) { showLogin(); throw new HttpError(401, 'Inte inloggad'); }
   if (!r.ok) {
     let msg = `Fel ${r.status}`;
-    try { const d = await r.json(); msg = d.error || d.message || msg; } catch {}
+    try {
+      const d = await r.json();
+      // *arr-tjänsterna svarar med en lista av valideringsfel: [{ propertyName, errorMessage }]
+      if (Array.isArray(d)) msg = d.map(x => x.errorMessage || x.message).filter(Boolean).join(' · ') || msg;
+      else msg = d.error || d.message || msg;
+    } catch {}
     throw new HttpError(r.status, msg);
   }
   if (raw) return r;
@@ -452,7 +457,9 @@ document.addEventListener('click', e => {
   const c = e.target.closest('[data-jf],[data-tmdb]');
   if (!c || c.closest('#modal .actions')) return;
   if (c.dataset.jf) {
-    if (c.dataset.play && c.dataset.type !== 'Series') playItem(c.dataset.jf);
+    // breda kort (fortsätt titta): bilden spelar, texten under öppnar beskrivningen
+    const onText = !!e.target.closest('.card-title, .card-sub');
+    if (c.dataset.play && c.dataset.type !== 'Series' && !onText) playItem(c.dataset.jf);
     else openLibraryItem(c.dataset.jf);
   } else if (c.dataset.tmdb) openSeerrItem(c.dataset.mt, c.dataset.tmdb);
 });

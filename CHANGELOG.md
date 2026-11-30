@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Installer: public indexers added automatically (tested in parallel, only working ones kept) and a step for private
+  indexers such as TorrentLeech/IPTorrents with the fields each one needs (list generated from Prowlarr's definitions,
+  `installer/tools/gen-indexers.js`); failed logins are saved disabled and reported
+- Admin → Prowlarr: add public indexers in one click, add any indexer with its fields, remove indexers
+- Continue watching: the image plays, the text below opens the details
 - Detail pages: IMDb, Rotten Tomatoes (critics + audience) and TMDb ratings, IMDb rating per episode, cast with
   photos, director/writers/creator, studio/network, trailer, *Similar in your library* and *Recommended*
 - Person pages: photo, age, birthplace, biography, what they're in *in your library*, *Known for* and full

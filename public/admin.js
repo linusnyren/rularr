@@ -403,7 +403,7 @@ const ADMIN_VIEWS = {
     const failing = new Set(status.map(s => s.indexerId));
     card.querySelector('.adm-card-body').innerHTML = idx.map(i => `<div class="list-row" data-id="${i.id}">
       <span class="dot ${failing.has(i.id) ? 'bad' : i.enable ? 'ok' : ''}"></span><b>${esc(i.name)}</b><span class="muted small">${esc(i.protocol)} · ${esc(i.privacy || '')}</span>
-      <button class="btn ghost sm" data-itest>Testa</button><input type="checkbox" class="switch" data-ien ${i.enable ? 'checked' : ''} title="På/av"></div>`).join('') || '<div class="empty">Inga indexerare</div>';
+      <button class="btn ghost sm" data-itest>Testa</button><button class="btn ghost sm" data-idel title="Ta bort">✕</button><input type="checkbox" class="switch" data-ien ${i.enable ? 'checked' : ''} title="På/av"></div>`).join('') || '<div class="empty">Inga indexerare</div>';
     card.addEventListener('change', async e => {
       if (!e.target.matches('[data-ien]')) return;
       const row = e.target.closest('[data-id]'); const i = idx.find(x => x.id == row.dataset.id);
@@ -411,12 +411,19 @@ const ADMIN_VIEWS = {
       catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
     });
     card.addEventListener('click', async e => {
+      if (e.target.matches('[data-idel]')) {
+        const row = e.target.closest('[data-id]'); const i = idx.find(x => x.id == row.dataset.id);
+        if (!confirm(`Ta bort ${i.name} från Prowlarr (och Radarr/Sonarr)?`)) return;
+        try { await svc('prowlarr', `/indexer/${i.id}`, { method: 'DELETE' }); row.remove(); toast(`${i.name} borttagen`); } catch (err) { toast(err.message, true); }
+        return;
+      }
       if (!e.target.matches('[data-itest]')) return;
       const row = e.target.closest('[data-id]'); const i = idx.find(x => x.id == row.dataset.id);
       e.target.textContent = '…';
       try { await svc('prowlarr', '/indexer/test', { method: 'POST', body: i }); e.target.textContent = '✓ OK'; }
       catch (err) { e.target.textContent = '✗ Fel'; toast(`${i.name}: ${err.message}`, true); }
     });
+    addIndexerCard(c, idx);
     await resourceCard(c, { title: 'Gränssnitt', load: () => svc('prowlarr', '/config/ui'), save: o => svc('prowlarr', `/config/ui/${o.id}`, { method: 'PUT', body: o }) });
   },
 
@@ -498,4 +505,91 @@ async function handleRequestDecision(e, onEmpty) {
     row.remove();
     if (typeof loadRequests === 'function') loadRequests();
   } catch (err) { toast(err.message, true); b.disabled = false; }
+}
+
+// ---------------- Prowlarr: lägg till sökkällor ----------------
+// Samma urval av öppna sökkällor som installationen använder
+const PUBLIC_INDEXERS = ['The Pirate Bay', 'YTS', 'EZTV', '1337x', 'LimeTorrents', 'TorrentDownload', 'Torrent Downloads', 'kickasstorrents.to', 'Uindex', 'TorrentProject2', 'Nyaa.si', 'Internet Archive'];
+const IDX_SKIP = /^(definitionFile|baseUrl|baseSettings\.|torrentBaseSettings\.|apiPath|vipExpiration)/;
+function addIndexerCard(c, existing) {
+  const card = document.createElement('section');
+  card.className = 'adm-card';
+  card.innerHTML = `<div class="adm-card-head"><h3>Lägg till sökkälla</h3>
+      <p class="muted">Öppna sökkällor kräver inget konto. För privata (t.ex. TorrentLeech, IPTorrents) behövs uppgifterna från din profil på sajten.</p></div>
+    <div class="adm-card-body">
+      <div class="adm-actions"><button class="btn" id="idxPublic">Lägg till öppna sökkällor</button><span class="muted small" id="idxPublicMsg">${esc(PUBLIC_INDEXERS.slice(0, 5).join(', '))} …</span></div>
+      <div class="idx-add"><input id="idxSearch" list="idxNames" placeholder="Sök bland alla sökkällor, t.ex. TorrentLeech" autocomplete="off"><datalist id="idxNames"></datalist></div>
+      <div id="idxForm"></div>
+      <p class="muted small">Du ansvarar själv för att följa upphovsrätten och sökkällornas regler där du bor.</p>
+    </div>`;
+  c.appendChild(card);
+  let schema = null;
+  let names = new Set(existing.map(i => i.name));
+  const refreshNames = async () => { names = new Set((await svc('prowlarr', '/indexer')).map(i => i.name)); return names; };
+  const loadSchema = async () => {
+    if (!schema) {
+      schema = (await svc('prowlarr', '/indexer/schema')).filter(s => s.protocol === 'torrent');
+      $('#idxNames').innerHTML = schema.map(s => `<option value="${esc(s.name)}">${esc(s.privacy === 'public' ? 'öppen' : s.privacy === 'private' ? 'privat' : 'halvprivat')}</option>`).join('');
+    }
+    return schema;
+  };
+  const appProfile = async () => ((await svc('prowlarr', '/appprofile'))[0] || {}).id || 1;
+  const build = async (def, values = {}) => {
+    const s = JSON.parse(JSON.stringify(def));
+    for (const f of s.fields) {
+      if (f.name in values) f.value = values[f.name];
+      else if (f.name === 'baseUrl' && f.value == null && f.selectOptions && f.selectOptions[0]) f.value = f.selectOptions[0].value;
+    }
+    const tags = [];
+    if (def.name === '1337x') { const t = (await svc('prowlarr', '/tag')).find(x => x.label === 'flaresolverr'); if (t) tags.push(t.id); }
+    return { ...s, name: def.name, enable: true, appProfileId: await appProfile(), priority: 25, tags };
+  };
+  const errText = e => String(e.message || e).split(/Error:\s*/).filter(Boolean).pop();
+  $('#idxSearch').addEventListener('focus', () => loadSchema().catch(err => toast(err.message, true)), { once: true });
+  $('#idxSearch').addEventListener('change', async () => {
+    const list = await loadSchema();
+    await refreshNames().catch(() => {});
+    const v = $('#idxSearch').value.trim().toLowerCase();
+    const def = list.find(s => s.name.toLowerCase() === v);
+    const box = $('#idxForm');
+    if (!def) { box.innerHTML = v ? '<p class="muted">Välj en sökkälla i listan.</p>' : ''; return; }
+    const fields = def.fields.filter(f => !IDX_SKIP.test(f.name) && ['textbox', 'password'].includes(f.type) && !f.advanced);
+    box.innerHTML = `<div class="idx-item"><b>${esc(def.name)}</b> <span class="muted small">${esc(def.privacy === 'public' ? 'öppen – inget konto behövs' : def.privacy === 'private' ? 'privat' : 'halvprivat')}${def.description ? ' · ' + esc(def.description) : ''}</span>
+      ${fields.map(f => `<label class="fld"><span>${esc(f.label || f.name)}${f.helpText ? ` <small class="muted">${esc(f.helpText)}</small>` : ''}</span>
+        <input data-f="${esc(f.name)}" type="${f.type === 'password' ? 'password' : 'text'}" autocomplete="off"></label>`).join('')}
+      <div class="adm-actions"><button class="btn primary" id="idxSave">${names.has(def.name) ? 'Finns redan' : 'Testa och lägg till'}</button><span class="small" id="idxMsg"></span></div></div>`;
+    if (names.has(def.name)) $('#idxSave').disabled = true;
+    $('#idxSave').addEventListener('click', async () => {
+      const values = Object.fromEntries([...box.querySelectorAll('[data-f]')].map(i => [i.dataset.f, i.value.trim()]));
+      $('#idxSave').disabled = true; $('#idxMsg').textContent = 'Testar…';
+      try {
+        await svc('prowlarr', '/indexer', { method: 'POST', body: await build(def, values) });
+        toast(`${def.name} tillagd – synkas till Radarr och Sonarr`);
+        svc('prowlarr', '/command', { method: 'POST', body: { name: 'ApplicationIndexerSync' } }).catch(() => {});
+        showAdminTab('prowlarr');
+      } catch (err) { $('#idxMsg').textContent = '✗ ' + errText(err); $('#idxSave').disabled = false; }
+    });
+  });
+  $('#idxPublic').addEventListener('click', async e => {
+    e.target.disabled = true; $('#idxPublicMsg').textContent = 'Testar sökkällorna…';
+    try {
+      const list = await loadSchema();
+      await refreshNames();
+      const added = [], failed = [];
+      const todo = PUBLIC_INDEXERS.filter(n => !names.has(n) && list.some(s => s.name === n));
+      let done = 0;
+      const progress = () => { $('#idxPublicMsg').textContent = `Testar ${todo.length} sökkällor… ${done} klara${added.length ? ` · tillagda: ${added.join(', ')}` : ''}`; };
+      progress();
+      await Promise.all(todo.map(async n => {
+        const def = list.find(s => s.name === n);
+        try { await svc('prowlarr', '/indexer', { method: 'POST', body: await build(def) }); added.push(n); } catch { failed.push(n); }
+        done++; progress();
+      }));
+      if (added.length) svc('prowlarr', '/command', { method: 'POST', body: { name: 'ApplicationIndexerSync' } }).catch(() => {});
+      toast(added.length ? `Tillagda: ${added.join(', ')}` : 'Inga nya sökkällor att lägga till');
+      if (added.length) showAdminTab('prowlarr');
+      else $('#idxPublicMsg').textContent = failed.length ? `Svarade inte just nu: ${failed.join(', ')}` : 'Alla finns redan';
+    } catch (err) { toast(err.message, true); }
+    e.target.disabled = false;
+  });
 }

@@ -11,6 +11,8 @@ const os = require('node:os');
 const readline = require('node:readline/promises');
 const { SERVICES, defaults, validate } = require('./lib/compose');
 const { deploy, detectEnv } = require('./lib/deploy');
+const { PUBLIC_INDEXERS } = require('./lib/wire');
+const loadIndexers = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'web', 'indexers.json'), 'utf8')); } catch { return []; } };
 
 const mode = process.argv[2] || 'web';
 
@@ -57,7 +59,7 @@ async function cli() {
     const prompt = `${qq}${def !== undefined && def !== '' ? ` [${def}]` : ''}: `;
     let v;
     if (rl) v = (await rl.question(prompt)).trim();
-    else { v = (piped.length ? piped.shift() : '').trim(); console.log(prompt + (/(lösen|nyckel)/i.test(qq) ? '••••' : v)); }
+    else { v = (piped.length ? piped.shift() : '').trim(); console.log(prompt + (/(lösen|nyckel|password|cookie|key|token)/i.test(qq) ? '••••' : v)); }
     return v || def;
   };
   const yes = async (qq, def) => /^(j|ja|y|yes)$/i.test(await ask(qq + ' (j/n)', def ? 'j' : 'n'));
@@ -79,6 +81,26 @@ async function cli() {
     a.vpn.addresses = await ask('  WireGuard-adress (t.ex. 10.64.1.2/32)', '');
     a.vpn.countries = await ask('  Land', a.vpn.countries);
   }
+  if (a.services.prowlarr) {
+    console.log('\nSökkällor – Prowlarr letar efter filmer och serier hos dem');
+    a.indexers.public = await yes(`Lägg till öppna sökkällor automatiskt (${PUBLIC_INDEXERS.slice(0, 4).join(', ')} …)?`, true);
+    const list = loadIndexers();
+    for (;;) {
+      const n = await ask('Privat sökkälla att lägga till, t.ex. TorrentLeech (tomt = klar)', '');
+      if (!n) break;
+      const lc = n.toLowerCase();
+      const hits = list.filter(d => d.name.toLowerCase() === lc);
+      const def = hits[0] || (list.filter(d => d.name.toLowerCase().includes(lc)).length === 1 ? list.find(d => d.name.toLowerCase().includes(lc)) : null);
+      if (!def) {
+        const sug = list.filter(d => d.name.toLowerCase().includes(lc)).slice(0, 8).map(d => d.name);
+        console.log(sug.length ? `  Menade du: ${sug.join(', ')}?` : '  Hittade ingen sådan sökkälla.');
+        continue;
+      }
+      const fields = {};
+      for (const f of def.fields) fields[f.name] = await ask(`  ${def.name} – ${f.label}${f.type === 'password' ? ' (nyckel)' : ''}`, '');
+      a.indexers.private.push({ name: def.name, fields });
+    }
+  }
   const errors = validate(a);
   if (errors.length) { console.log('\n❌ ' + errors.join('\n❌ ')); process.exit(1); }
   if (!(await yes('\nInstallera nu?', true))) process.exit(0);
@@ -96,12 +118,12 @@ function web() {
   http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const json = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
-    if (url.pathname === '/api/defaults') { const { a, env } = baseAnswers(); return json(200, { answers: a, env: { ...env, os: process.env.RULARR_HOST_OS || 'linux' }, services: SERVICES, host: process.env.RULARR_HOST || hostIp() }); }
+    if (url.pathname === '/api/defaults') { const { a, env } = baseAnswers(); return json(200, { answers: a, env: { ...env, os: process.env.RULARR_HOST_OS || 'linux' }, services: SERVICES, publicIndexers: PUBLIC_INDEXERS, host: process.env.RULARR_HOST || hostIp() }); }
     if (url.pathname === '/api/install' && req.method === 'POST') {
       if (running) return json(409, { error: 'Installationen pågår redan' });
       let body = ''; for await (const c of req) body += c;
       const { a } = baseAnswers(); const inp = JSON.parse(body || '{}');
-      const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, hwaccel: a.hwaccel, configVolumes: a.configVolumes };
+      const ans = { ...a, ...inp, services: { ...a.services, ...(inp.services || {}) }, vpn: { ...a.vpn, ...(inp.vpn || {}) }, indexers: { ...a.indexers, ...(inp.indexers || {}) }, hwaccel: a.hwaccel, configVolumes: a.configVolumes };
       if (process.env.RULARR_DIR) { ans.installDir = process.env.RULARR_DIR; ans.hostDir = a.hostDir; } // mappen är monterad – får inte ändras här
       const errors = validate(ans);
       if (errors.length) return json(400, { errors });

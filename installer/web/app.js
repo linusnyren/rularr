@@ -2,6 +2,9 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let D, step = 0;
+let IDX = [];                 // privata sökkällor från Prowlarrs definitioner (indexers.json)
+const privIdx = [];           // [{ name, fields: { namn: värde } }]
+const LAST = 5, REVIEW = 4, INDEXERS = 3;
 
 async function init() {
   D = await (await fetch('/api/defaults')).json();
@@ -18,6 +21,12 @@ async function init() {
   if (e.os === 'windows') { $('#mediaDir').placeholder = 'D:\\Media'; } $('#mediaDir').value = a.mediaDir; $('#timezone').value = a.timezone;
   $('#username').value = a.username;
   $('#vpnProvider').value = a.vpn.provider; $('#vpnCountry').value = a.vpn.countries;
+  $('#pubIdx').checked = a.indexers ? a.indexers.public !== false : true;
+  $('#pubNames').textContent = (D.publicIndexers || []).join(', ');
+  fetch('/indexers.json').then(r => r.json()).then(list => {
+    IDX = list;
+    $('#idxNames').innerHTML = list.map(i => `<option value="${esc(i.name)}">`).join('');
+  }).catch(() => {});
   show(0);
 }
 
@@ -28,6 +37,7 @@ function answers() {
     services, mediaDir: $('#mediaDir').value.trim(), timezone: $('#timezone').value.trim(),
     username: $('#username').value.trim(), password: $('#password').value,
     vpn: { enabled: $('#vpnOn').checked, provider: $('#vpnProvider').value.trim(), privateKey: $('#vpnKey').value.trim(), addresses: $('#vpnAddr').value.trim(), countries: $('#vpnCountry').value.trim() },
+    indexers: { public: $('#pubIdx').checked, private: privIdx.map(p => ({ name: p.name, fields: { ...p.fields } })) },
   };
 }
 
@@ -40,6 +50,10 @@ function check(s) {
     if (a.password !== $('#password2').value) return 'Lösenorden är inte lika';
     if (a.vpn.enabled && (!a.vpn.privateKey || !a.vpn.addresses)) return 'VPN: fyll i nyckel och adress';
   }
+  if (s === INDEXERS) {
+    const empty = privIdx.find(p => !Object.values(p.fields).some(v => String(v).trim()));
+    if (empty) return `${empty.name}: fyll i dina uppgifter, eller ta bort den`;
+  }
   return null;
 }
 
@@ -47,10 +61,10 @@ function show(s) {
   step = s;
   document.querySelectorAll('[data-step]').forEach(el => { el.hidden = Number(el.dataset.step) !== s; });
   document.querySelectorAll('#steps li').forEach(li => { li.classList.toggle('on', Number(li.dataset.s) === s); li.classList.toggle('done', Number(li.dataset.s) < s); });
-  $('#back').hidden = s === 0 || s === 4;
-  $('#next').hidden = s === 4;
-  $('#next').textContent = s === 3 ? 'Installera' : 'Nästa →';
-  if (s === 3) review();
+  $('#back').hidden = s === 0 || s === LAST;
+  $('#next').hidden = s === LAST;
+  $('#next').textContent = s === REVIEW ? 'Installera' : 'Nästa →';
+  if (s === REVIEW) review();
 }
 
 function review() {
@@ -62,6 +76,7 @@ function review() {
     <div><span>Mediamapp</span><b>${esc(a.mediaDir)}</b></div>
     <div><span>Konto</span><b>${esc(a.username)}</b></div>
     <div><span>VPN</span><b>${a.vpn.enabled ? esc(a.vpn.provider) + ' (' + esc(a.vpn.countries) + ')' : 'Nej'}</b></div>
+    ${a.services.prowlarr ? `<div><span>Sökkällor</span><b>${esc([a.indexers.public ? 'Öppna' : '', ...a.indexers.private.map(p => p.name)].filter(Boolean).join(', ') || 'Inga – läggs till senare i Prowlarr')}</b></div>` : ''}
     <div><span>Hårdvaruacceleration</span><b>${D.env.dri ? 'Ja' : 'Nej'}</b></div>`;
   $('#errors').textContent = '';
 }
@@ -69,15 +84,44 @@ function review() {
 $('#next').addEventListener('click', async () => {
   const err = check(step);
   if (err) return alert(err);
-  if (step < 3) return show(step + 1);
+  const prowlarrOn = () => { const i = document.querySelector('[data-svc="prowlarr"]'); return !i || i.checked; };
+  if (step === INDEXERS - 1 && !prowlarrOn()) return show(REVIEW);   // inga sökkällor utan Prowlarr
+  if (step < REVIEW) return show(step + 1);
   const r = await fetch('/api/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answers()) });
   if (!r.ok) { const j = await r.json(); $('#errors').innerHTML = (j.errors || [j.error]).map(e => `<div>✗ ${esc(e)}</div>`).join(''); return; }
-  show(4); follow();
+  show(LAST); follow();
 });
-$('#back').addEventListener('click', () => show(step - 1));
+$('#back').addEventListener('click', () => {
+  const i = document.querySelector('[data-svc="prowlarr"]');
+  show(step === REVIEW && i && !i.checked ? INDEXERS - 1 : step - 1);
+});
+
+// ---- privata sökkällor
+function renderPriv() {
+  $('#idxPrivate').innerHTML = privIdx.map((p, i) => {
+    const def = IDX.find(d => d.name === p.name) || { fields: [] };
+    return `<div class="idx-item"><div class="idx-head"><b>${esc(p.name)}</b><button class="btn small" type="button" data-rm="${i}">Ta bort</button></div>
+      ${def.fields.map(f => `<label>${esc(f.label)}${f.help ? `<small>${esc(f.help)}</small>` : ''}
+        <input data-i="${i}" data-f="${esc(f.name)}" type="${f.type === 'password' ? 'password' : 'text'}" value="${esc(p.fields[f.name] || '')}" autocomplete="off"></label>`).join('')}</div>`;
+  }).join('');
+}
+function addPriv() {
+  const v = $('#idxSearch').value.trim();
+  const def = IDX.find(d => d.name.toLowerCase() === v.toLowerCase()) || (IDX.filter(d => d.name.toLowerCase().startsWith(v.toLowerCase())).length === 1 ? IDX.find(d => d.name.toLowerCase().startsWith(v.toLowerCase())) : null);
+  if (!def) return alert(v ? `Hittade ingen sökkälla som heter "${v}" – välj en i listan` : 'Skriv namnet på sökkällan');
+  if (privIdx.some(p => p.name === def.name)) return;
+  privIdx.push({ name: def.name, fields: Object.fromEntries(def.fields.map(f => [f.name, ''])) });
+  $('#idxSearch').value = '';
+  renderPriv();
+  $(`#idxPrivate input[data-i="${privIdx.length - 1}"]`)?.focus();
+}
+$('#idxAdd').addEventListener('click', addPriv);
+$('#idxSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addPriv(); } });
+$('#idxPrivate').addEventListener('input', e => { const t = e.target; if (t.dataset.f) privIdx[Number(t.dataset.i)].fields[t.dataset.f] = t.value; });
+$('#idxPrivate').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { privIdx.splice(Number(b.dataset.rm), 1); renderPriv(); } });
 
 function follow() {
-  const total = 9; let n = 0; let current = null;
+  const total = 10; let n = 0; let current = null;
   const es = new EventSource('/api/events');
   es.onmessage = ev => {
     const e = JSON.parse(ev.data);

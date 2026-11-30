@@ -15,7 +15,7 @@
   </header>
 
   <ol class="steps" id="steps">
-    <li data-s="0" class="on">Tjänster</li><li data-s="1">Mappar</li><li data-s="2">Konto</li><li data-s="3">Granska</li><li data-s="4">Installera</li>
+    <li data-s="0" class="on">Tjänster</li><li data-s="1">Mappar</li><li data-s="2">Konto</li><li data-s="3">Sökkällor</li><li data-s="4">Granska</li><li data-s="5">Installera</li>
   </ol>
 
   <section class="card" data-step="0">
@@ -50,12 +50,23 @@
   </section>
 
   <section class="card" data-step="3" hidden>
+    <h2>Sökkällor</h2>
+    <p class="muted">Prowlarr letar efter filmer och serier hos sökkällor (indexerare) och delar dem med Radarr och Sonarr.</p>
+    <label class="check"><input type="checkbox" id="pubIdx" checked> <span>Lägg till öppna sökkällor automatiskt <small class="muted">– <span id="pubNames"></span>. Varje källa testas och läggs bara till om den svarar.</small></span></label>
+    <h3>Privata sökkällor <small class="muted">(valfritt)</small></h3>
+    <p class="muted small">Har du konto hos t.ex. TorrentLeech eller IPTorrents? Lägg till dem här så kopplas de in direkt – uppgifterna hittar du i din profil på sajten.</p>
+    <div class="idx-add"><input id="idxSearch" list="idxNames" placeholder="Sök, t.ex. TorrentLeech" autocomplete="off"><datalist id="idxNames"></datalist><button class="btn" id="idxAdd" type="button">Lägg till</button></div>
+    <div id="idxPrivate" class="idx-list"></div>
+    <p class="note small">Du ansvarar själv för att följa upphovsrätten och sökkällornas regler där du bor.</p>
+  </section>
+
+  <section class="card" data-step="4" hidden>
     <h2>Granska</h2>
     <div id="review" class="review"></div>
     <div id="errors" class="errors"></div>
   </section>
 
-  <section class="card" data-step="4" hidden>
+  <section class="card" data-step="5" hidden>
     <h2 id="runTitle">Installerar…</h2>
     <div class="progress"><i id="bar"></i></div>
     <ul id="stepsLog" class="log-steps"></ul>

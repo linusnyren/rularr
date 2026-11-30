@@ -571,3 +571,9 @@ a.rate:hover { border-color: rgba(255,255,255,.28); background: rgba(12,13,16,.7
   .person-img { width: 80px; height: 80px; }
   .crew { grid-template-columns: 1fr 1fr; }
 }
+.row-wide .card-title, .row-wide .card-sub { cursor: pointer; }
+.row-wide .card-title:hover { color: var(--accent); }
+.idx-add { display: flex; gap: 8px; margin: 12px 0; }
+.idx-add input { flex: 1; }
+.idx-item { border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; margin-bottom: 10px; }
+.idx-item .fld { display: grid; gap: 4px; }
