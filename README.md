@@ -112,7 +112,8 @@ hardlinks. Prefer the terminal? Choose *2* when asked.
 
 ```bash
 git clone https://github.com/linusnyren/rularr.git && cd rularr
-cp docker-compose.example.yml docker-compose.yml   # set your Docker network name
+cp docker-compose.example.yml docker-compose.yml
+nano docker-compose.yml        # first: your stack's Docker network name (and PUID/PGID if not 1000)
 docker compose up -d
 ```
 

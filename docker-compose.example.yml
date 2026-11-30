@@ -1,5 +1,5 @@
 # Example: Rularr in the same Docker network as the rest of the *arr stack.
-# Copy to docker-compose.yml, change the network name and run `docker compose up -d`.
+# Copy to docker-compose.yml, change the network name at the bottom FIRST, then run `docker compose up -d`.
 # Then open http://<server>:8585 – the first time Rularr asks for Jellyfin's address.
 services:
   rularr:
@@ -10,6 +10,9 @@ services:
       - "8585:8585"
     environment:
       TZ: Europe/Stockholm
+      # The user Rularr runs as and who owns ./rularr-data (like the linuxserver.io images). `id` shows yours.
+      PUID: 1000
+      PGID: 1000
       # Everything below is optional – it can just as well be filled in under Settings → Connections.
       # JELLYFIN_URL: http://jellyfin:8096
       # SEERR_URL: http://seerr:5055
@@ -24,9 +27,10 @@ services:
       #                     bazarr/config/config.yaml, seerr/settings.json
       # - ./config:/arr-config:ro
     networks: [arr]
-    # Casting to DLNA TVs on the home network needs host networking (replace ports/networks with):
+    # Casting to DLNA TVs and Bonjour (the Apple TV app finding Rularr) need host networking (replace ports/networks with):
     # network_mode: host
 
 networks:
   arr:
-    external: true                # the network where jellyfin, radarr, sonarr … already are
+    name: arr                     # ← the network where jellyfin, radarr, sonarr … already are (docker network ls)
+    external: true

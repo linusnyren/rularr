@@ -133,6 +133,7 @@ function generate(a) {
   L.push('  rularr:', `    image: ${a.rularrImage}`, '    restart: unless-stopped');
   if (hostNet) L.push('    network_mode: host');
   L.push('    environment:', '      TZ: ${TZ}', `      JELLYFIN_URL: ${svcUrl('jellyfin', 8096)}`);
+  if (!vol) L.push('      PUID: ${PUID}', '      PGID: ${PGID}');   // same owner for Rularr's data as the rest of the stack
   if (hostNet) L.push(`      PORT: "${P('rularr')}"`);
   else if (a.hostIp) L.push(`      PUBLIC_URL: http://${a.hostIp}:${P('rularr')}`);
   if (on('seerr')) L.push(`      SEERR_URL: ${svcUrl('seerr', 5055)}`);

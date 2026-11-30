@@ -19,6 +19,9 @@
 - Installer: optional **Friends** step – paste invite codes and friends' libraries are joined at the end
 - Friends' streams also work for players without the session cookie (Apple TV app, AirPlay)
 - README rewritten around what you can do
+- **Fixed:** adding Rularr to an existing stack with the example compose file crashed at start (`EACCES` on
+  `/data`) – Docker creates `./rularr-data` as root. The image now starts as root, gives `/data` to `PUID`/`PGID`
+  (default 1000) and drops to that user. The guide now has you set the network name *before* the first start
 
 ## 2.2.0 – 2026-11-30
 

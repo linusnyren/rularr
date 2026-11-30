@@ -115,13 +115,22 @@ Everything is on one mount so Radarr and Sonarr can import with **hardlinks** â€
 
 ## 2. Add Rularr to an existing stack
 
-```bash
-git clone https://github.com/linusnyren/rularr.git && cd rularr
-cp docker-compose.example.yml docker-compose.yml
-docker compose up -d
-```
+1. Get the example compose file:
+   ```bash
+   git clone https://github.com/linusnyren/rularr.git && cd rularr
+   cp docker-compose.example.yml docker-compose.yml
+   ```
+2. **Before starting**, edit `docker-compose.yml`:
+   - the network at the bottom: the name of the Docker network your Jellyfin/*arr containers are on
+     (`docker network ls`; with Compose it's usually `<folder>_default`). Rularr reaches them by container name,
+     e.g. `http://jellyfin:8096`.
+   - `PUID`/`PGID` if your stack runs as another user than 1000 (`id` shows yours). Rularr makes its data folder
+     theirs at start.
+3. Start it:
+   ```bash
+   docker compose up -d
+   ```
 
-Edit the network name in `docker-compose.yml` so Rularr joins the network your Jellyfin/*arr containers are on.
 Then open `http://<server>:8585`:
 
 1. Enter your Jellyfin address (e.g. `http://jellyfin:8096`).
@@ -139,12 +148,14 @@ Tip: mount your config folders read-only at `/arr-config` and Rularr reads the A
 ## 3. Docker run
 
 ```bash
-docker run -d --name rularr -p 8585:8585 -v rularr-data:/data --network <your-arr-network> ghcr.io/linusnyren/rularr:latest
+docker run -d --name rularr --restart unless-stopped -p 8585:8585 -v rularr-data:/data \
+  --network <your-arr-network> ghcr.io/linusnyren/rularr:latest
 ```
 
-## Casting to DLNA TVs
+## Casting to DLNA TVs and finding Rularr from the Apple TV
 
-Finding TVs on your network needs host networking (multicast):
+Finding TVs on your network, and letting the Apple TV app find Rularr by itself (Bonjour), needs host networking
+(multicast). Without it everything else works; in the Apple TV app you type the address once.
 
 ```yaml
     network_mode: host
@@ -154,8 +165,10 @@ With host networking Rularr reaches your services on `127.0.0.1:<port>` â€“ *Fin
 
 ## Updating
 
+In the folder with your `docker-compose.yml` (`/opt/rularr` if you used the installer):
+
 ```bash
-cd /opt/rularr && docker compose pull && docker compose up -d
+docker compose pull && docker compose up -d
 ```
 
 Windows (PowerShell): `cd $HOME\rularr; docker compose pull; docker compose up -d`
