@@ -30,11 +30,15 @@ A self-hosted media stack is great – until you have seven browser tabs open an
 
 | For everyone | For admins |
 |---|---|
-| 🎬 Cinematic home page – *Continue watching*, *New*, what the family is watching right now | 👥 Manage users – create, reset passwords, admin, remote access, request rights |
+| 🎬 Cinematic home page – *Continue watching*, *New*, what the family is watching right now. Even the sign-in page shows off your library | 👥 Manage users – create, reset passwords, admin, remote access, request rights |
 | 🔎 One search for your library **and** everything you can request | ⚙️ Settings for **every** service, the important ones first, the rest searchable |
 | ▶️ A player built for Safari: Dolby Vision, HDR10+, Dolby Atmos, lossless audio | ⚡ Quick actions – scan library, search missing, test indexers |
 | 📺 AirPlay, DLNA TVs and Apple TV casting – phone becomes the remote | ✅ Approve or decline requests right from the home page |
 | 📱 Installs as an app on iPhone and iPad | 🩺 Live status of the whole stack |
+
+<p align="center">
+  <img src="docs/screenshots/login.png" alt="Sign-in page showing the library" width="900">
+</p>
 
 <p align="center">
   <img src="docs/screenshots/details.png" alt="Title details with Dolby Vision and Atmos badges" width="440">

@@ -19,6 +19,12 @@
 
 <!-- Inloggning -->
 <section id="login" class="login" hidden>
+  <div class="lg-bg" aria-hidden="true"><div class="lg-slide"></div><div class="lg-slide"></div><div class="lg-aurora"></div></div>
+  <div class="lg-shade" aria-hidden="true"></div>
+  <header class="lg-top"><div class="brand"><span class="brand-mark"></span><span class="brand-text">Rularr</span></div></header>
+  <div class="lg-inner">
+  <div class="lg-show" id="lgShow"></div>
+  <div class="lg-side">
   <form id="setupForm" class="login-card" hidden>
     <div class="brand brand-lg"><span class="brand-mark"></span>Rularr</div>
     <p class="muted">Välkommen! Börja med att ange adressen till din Jellyfin-server.</p>
@@ -28,13 +34,16 @@
     <p id="setupError" class="error" role="alert"></p>
   </form>
   <form id="loginForm" class="login-card" autocomplete="on">
-    <div class="brand brand-lg"><span class="brand-mark"></span>Rularr</div>
-    <p class="muted">Logga in med ditt Jellyfin-konto</p>
+    <div class="lg-hello"><h1 id="lgGreeting">Välkommen</h1><p class="muted">Logga in med ditt Jellyfin-konto</p></div>
     <label>Användarnamn<input name="username" autocomplete="username" required autofocus></label>
     <label>Lösenord<input name="password" type="password" autocomplete="current-password"></label>
     <button class="btn btn-primary" type="submit">Logga in</button>
     <p id="loginError" class="error" role="alert"></p>
   </form>
+  <p class="lg-stats" id="lgStats"></p>
+  </div>
+  </div>
+  <div class="lg-marquee" id="lgMarquee" aria-hidden="true"></div>
 </section>
 
 <!-- Appen -->

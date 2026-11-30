@@ -29,6 +29,7 @@ A service without key/credentials is treated as switched off and its parts of th
 | `PUBLIC_HOST` | – | Your domain; plain http to it is redirected to https |
 | `STREAM_LOG` | `true` | Logs stream requests and player events (`docker logs rularr`) – handy when something doesn't play |
 | `DEFAULT_QUALITY` | `auto` | `auto`, `orig`, `1080-20`, `1080-12`, `720-6` |
+| `LOGIN_SHOWCASE` | `lan` | Library backdrops, logos and posters on the sign-in page: `lan` (only visitors on your home network), `alltid` (everyone – reveals your library to anyone who finds the page), `av` (off) |
 | `ARR_CONFIG_DIR` | `/arr-config` | Where to look for config folders to read API keys from |
 | `DATA_DIR` | `/data` | Settings, sessions, certificates |
 

@@ -13,6 +13,7 @@ const os = require('node:os');
 const createConfig = require('./config');
 const createAdmin = require('./admin');
 const createSubprep = require('./subprep');
+const createShowcase = require('./showcase');
 
 const CFG = {
   port: Number(process.env.PORT || 8585),
@@ -44,6 +45,7 @@ function applyConfig() {
     publicHost: (e.general.publicHost || '').toLowerCase(),
     streamLog: !!e.general.streamLog,
     defaultQuality: e.general.defaultQuality || 'auto',
+    loginShowcase: e.general.loginShowcase || 'lan',
     setupDone: e.setupDone,
   });
   try { CFG.castIface = process.env.CAST_IFACE || new URL(CFG.publicUrl).hostname; } catch {}
@@ -494,6 +496,7 @@ async function jfAdmin(p) {
   if (!r.ok) throw Object.assign(new Error(`Jellyfin ${r.status}`), { status: 502 });
   return r.json();
 }
+const showcase = createShowcase({ CFG, jfAdmin, send });
 let recentCache = { t: 0, data: [] };
 async function recentlyWatched() {
   if (Date.now() - recentCache.t < 60e3) return recentCache.data;
@@ -562,6 +565,7 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (p === '/api/health') return send(res, 200, { ok: true });
+    if (p === '/api/showcase' || p.startsWith('/api/showcase/img/')) return await showcase.handle(req, res, p);
     // första start: fråga bara efter Jellyfins adress, resten ställs in i webbgränssnittet
     if (p === '/api/setup' && req.method === 'GET') {
       let reachable = false, serverName = '';

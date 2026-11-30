@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Sign-in page shows your library: rotating backdrops with logos, a poster marquee and library stats (home network only by default, `LOGIN_SHOWCASE`)
+- Background subtitle preparation waits for 30 minutes without streaming before starting a new title
+
 ## 2.0.0 – Rularr
 
 First public version (previously an internal project called Mediahub).

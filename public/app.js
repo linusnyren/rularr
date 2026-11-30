@@ -148,6 +148,63 @@ function showLogin() {
   $('#app').hidden = true;
   $('#login').hidden = false;
   stopPolling();
+  loadShowcase();
+}
+
+// biblioteket som bakgrund på inloggningssidan (om administratören tillåter det)
+const LG = { data: null, i: 0, timer: null, slide: 0, loaded: false };
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? 'God natt' : h < 10 ? 'God morgon' : h < 17 ? 'Hej igen' : 'God kväll';
+}
+async function loadShowcase() {
+  $('#lgGreeting').textContent = greeting();
+  if (LG.loaded) return;
+  LG.loaded = true;
+  let d;
+  try { d = await (await fetch('/api/showcase')).json(); } catch { d = { enabled: false }; }
+  if (!d.enabled || !d.heroes?.length) { $('#login').classList.add('lg-plain'); return; }
+  LG.data = d;
+  $('#login').classList.add('lg-rich');
+  const img = (id, kind) => `/api/showcase/img/${id}/${kind}`;
+  const c = d.counts, nf = n => n.toLocaleString('sv-SE');
+  $('#lgStats').innerHTML = [c.movies && `<span><b>${nf(c.movies)}</b> filmer</span>`, c.series && `<span><b>${nf(c.series)}</b> serier</span>`, c.episodes && `<span><b>${nf(c.episodes)}</b> avsnitt</span>`].filter(Boolean).join('<i></i>');
+  if (d.posters.length >= 8) {
+    const row = d.posters.map(p => `<img src="${img(p.id, 'poster')}" alt="" loading="lazy" decoding="async">`).join('');
+    $('#lgMarquee').innerHTML = `<div class="lg-track">${row}${row}</div>`;
+  }
+  const show = i => {
+    const h = d.heroes[i];
+    const pre = new Image(); pre.src = img(h.id, 'backdrop');
+    const go = () => {
+      const slides = document.querySelectorAll('.lg-slide');
+      LG.slide ^= 1;
+      const s = slides[LG.slide];
+      s.style.backgroundImage = `url("${pre.src}")`;
+      s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
+      slides[LG.slide ^ 1].classList.remove('on');
+      const meta = [h.year, h.type === 'Series' ? (h.seasons ? `${h.seasons} ${h.seasons === 1 ? 'säsong' : 'säsonger'}` : 'Serie') : h.runtime ? `${Math.floor(h.runtime / 60) ? Math.floor(h.runtime / 60) + ' h ' : ''}${h.runtime % 60} min` : '', h.rating ? '★ ' + h.rating.toFixed(1).replace('.', ',') : ''].filter(Boolean);
+      $('#lgShow').innerHTML = `
+        <div class="lg-kicker">I biblioteket</div>
+        ${h.logo ? `<img class="lg-logo" src="${img(h.id, 'logo')}" alt="${esc(h.name)}" data-title="${esc(h.name)}">` : `<h2 class="lg-title">${esc(h.name)}</h2>`}
+        <div class="lg-meta">${meta.map(m => `<span>${esc(String(m))}</span>`).join('')}</div>
+        ${h.genres.length ? `<div class="lg-genres">${h.genres.map(esc).join(' · ')}</div>` : ''}
+        <p class="lg-overview">${esc(h.overview)}</p>
+        <div class="lg-dots">${d.heroes.map((_, j) => `<button type="button" data-i="${j}" class="${j === i ? 'on' : ''}" aria-label="Visa titel ${j + 1}"></button>`).join('')}</div>`;
+      // för små eller trasiga logotyper blir suddiga när de förstoras – visa titeln som text istället
+      const l = $('#lgShow .lg-logo');
+      if (l) {
+        const check = () => { if (l.isConnected && (!l.naturalWidth || l.naturalWidth < 320)) l.outerHTML = `<h2 class="lg-title">${esc(l.dataset.title)}</h2>`; };
+        l.complete ? check() : (l.onload = check, l.onerror = check);
+      }
+    };
+    pre.complete ? go() : (pre.onload = go, pre.onerror = go);
+    LG.i = i;
+    clearTimeout(LG.timer);
+    LG.timer = setTimeout(() => { if (!$('#login').hidden) show((LG.i + 1) % d.heroes.length); }, 9000);
+  };
+  $('#lgShow').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) show(Number(b.dataset.i)); });
+  show(0);
 }
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -179,7 +236,7 @@ $('#logoutBtn').addEventListener('click', async () => { await api('/api/logout',
 async function boot() {
   try {
     const st = await (await fetch('/api/setup')).json();
-    if (st.needsSetup) { $('#login').hidden = false; $('#loginForm').hidden = true; $('#setupForm').hidden = false; $('#setupForm [name=jellyfinUrl]').value = st.jellyfinUrl || ''; return; }
+    if (st.needsSetup) { $('#login').hidden = false; $('#login').classList.add('lg-plain'); $('#loginForm').hidden = true; $('#setupForm').hidden = false; $('#setupForm [name=jellyfinUrl]').value = st.jellyfinUrl || ''; return; }
   } catch {}
   try {
     state.me = await api('/api/me');
