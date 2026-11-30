@@ -24,6 +24,6 @@ jobs:
           docker build -t rularr-installer:ci installer
       - name: Smoke test
         run: |
-          docker run -d --name r -p 8585:8585 rularr:ci
+          docker run -d --name rularr-smoke -p 8585:8585 rularr:ci
           for i in $(seq 1 20); do curl -fs localhost:8585/api/health && break; sleep 1; done
-          curl -fs localhost:8585/api/setup | grep -q needsSetup
+          curl -fs localhost:8585/api/setup | grep -q needsSetup || { docker logs rularr-smoke; exit 1; }
