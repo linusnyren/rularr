@@ -5,7 +5,8 @@ import Foundation
 struct APIError: LocalizedError {
     let status: Int
     let message: String
-    var errorDescription: String? { message }
+    /// Rularr's messages are Swedish; shown in the TV's language (Localizable.strings has the English ones)
+    var errorDescription: String? { NSLocalizedString(message, comment: "") }
 }
 
 final class API {
@@ -19,6 +20,10 @@ final class API {
         cfg.httpCookieStorage = HTTPCookieStorage.shared
         cfg.httpShouldSetCookies = true
         cfg.timeoutIntervalForRequest = 30
+        // the Apple TV's languages: Rularr picks Swedish or English texts from Seerr/TMDb by them
+        cfg.httpAdditionalHeaders = ["Accept-Language": Locale.preferredLanguages.prefix(4).enumerated()
+            .map { $0.offset == 0 ? $0.element : "\($0.element);q=\(String(format: "%.1f", 1 - Double($0.offset) * 0.2))" }
+            .joined(separator: ", ")]
         session = URLSession(configuration: cfg)
     }
 

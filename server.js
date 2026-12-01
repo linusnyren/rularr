@@ -313,7 +313,18 @@ async function ensureSeerrUser(s) {
 // Small cache for titles in the request list
 const titleCache = new Map();
 // the user's language (set by the web app in the rularr_lang cookie) – Seerr returns titles and descriptions in it
-function reqLang(req) { const m = /(?:^|;\s*)rularr_lang=(sv|en)/.exec(req.headers.cookie || ''); return m ? m[1] : 'sv'; }
+// The language for texts from Seerr/TMDb: the web app's choice (cookie), else the device's (Accept-Language – the
+// Apple TV app sends the TV's languages), else Swedish
+function reqLang(req) {
+  const m = /(?:^|;\s*)rularr_lang=(sv|en)/.exec(req.headers.cookie || '');
+  if (m) return m[1];
+  for (const part of String(req.headers['accept-language'] || '').split(',')) {
+    const l = part.trim().slice(0, 2).toLowerCase();
+    if (l === 'sv' || l === 'en') return l;
+    if (/^(nb|nn|no|da)$/.test(l)) return 'sv';      // Scandinavian: Swedish reads easier than English
+  }
+  return req.headers['accept-language'] ? 'en' : 'sv';
+}
 
 async function mediaTitle(type, tmdbId, lang = 'sv') {
   const key = type + ':' + tmdbId + ':' + lang;
