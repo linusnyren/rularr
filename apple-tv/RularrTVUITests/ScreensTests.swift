@@ -220,6 +220,15 @@ extension ScreensTests {
         sleep(2)
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
+        // tvOS 26 doesn't put the focus in the field when the tab opens (tvOS 27 does): move there like a person would
+        func reachField() -> Bool {
+            if field.hasFocus { return true }
+            for _ in 0..<6 where !field.hasFocus { remote.press(.up); usleep(500_000) }
+            if !field.hasFocus { _ = focus(field) }
+            if field.hasFocus { remote.press(.select); usleep(800_000) }
+            return field.hasFocus || app.keyboards.firstMatch.exists
+        }
+        XCTAssertTrue(reachField(), "can't reach the search field")
         field.typeText("Fjord")
         sleep(3)
         shot("17-search-results")
@@ -229,9 +238,8 @@ extension ScreensTests {
         remote.press(.menu); sleep(2)
         shot("19-search-back")
         // a new search: the field must be reachable again
-        for _ in 0..<6 where !field.hasFocus { remote.press(.up); usleep(500_000) }
-        if !field.hasFocus { remote.press(.menu); sleep(1); shot("19b-search-after-menu") }
         XCTAssertTrue(field.exists, "search field gone after going back")
+        if !reachField() { shot("19b-search-field-unreachable"); XCTFail("can't get back to the search field after opening a title") ; return }
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "Glass")
         sleep(3)
         shot("20-search-again")
