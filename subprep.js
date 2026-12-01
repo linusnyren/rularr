@@ -1,8 +1,9 @@
 // Prepares embedded subtitles ahead of time.
 // The first time an embedded text subtitle is requested, Jellyfin reads the WHOLE video file to
 // extract it – several minutes for large MKV files. One request per title makes Jellyfin extract and
-// store every subtitle track, so they're available instantly afterwards. Runs in the background at night,
-// one title at a time, and immediately for a title someone opens.
+// store every subtitle track, so they're available instantly afterwards. New or replaced files are picked up within
+// 10 minutes and prepared right away (one at a time, only while nobody is watching), and a title someone opens is
+// prepared immediately. SUBPREP_HOURS=1-7 limits the background work to those hours if wanted.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -34,10 +35,14 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
   }
 
   let lastStream = 0;   // last video request through Rularr
-  // Background work only at night (default 01–07 local time, SUBPREP_HOURS=1-7). An extraction can't be cancelled
-  // once Jellyfin has started it and reads the whole file – during the day it would compete with someone watching.
-  const [H0, H1] = String(process.env.SUBPREP_HOURS || '1-7').split('-').map(Number);
-  const nightTime = () => { const h = new Date().getHours(); return H0 <= H1 ? h >= H0 && h < H1 : h >= H0 || h < H1; };
+  // Background work any time nobody is watching (an extraction can't be cancelled once Jellyfin has started it and it
+  // reads the whole file, so it mustn't compete with a film that's playing). SUBPREP_HOURS=1-7 restricts it to hours.
+  const hours = process.env.SUBPREP_HOURS ? String(process.env.SUBPREP_HOURS).split('-').map(Number) : null;
+  const nightTime = () => {
+    if (!hours) return true;
+    const [H0, H1] = hours, h = new Date().getHours();
+    return H0 <= H1 ? h >= H0 && h < H1 : h >= H0 || h < H1;
+  };
   async function someoneWatching() {
     // an extraction that has started can't be cancelled (Jellyfin reads the whole file) – only start when it's been quiet for a while
     if (Date.now() - lastStream < 30 * 60e3) return true;
@@ -113,6 +118,6 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
   }
 
   setTimeout(loop, 90e3);
-  setInterval(loop, 6 * 3600e3);
+  setInterval(loop, 10 * 60e3);   // new downloads are found within 10 minutes (loop() returns at once if busy)
   return { status: () => ({ ...status }), prioritize, run: loop, streaming: () => { lastStream = Date.now(); } };
 };
