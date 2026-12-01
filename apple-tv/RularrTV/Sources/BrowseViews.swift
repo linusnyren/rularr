@@ -193,6 +193,8 @@ struct SeerrDetailView: View {
     @State private var message = ""
     @State private var ratings: Ratings?
     @State private var myRequest: MediaRequest?
+    /// series: the seasons to request – none picked by default
+    @State private var pickedSeasons = Set<Int>()
     @State private var libraryItem: Item?
     @State private var playing: Item?
 
@@ -209,6 +211,7 @@ struct SeerrDetailView: View {
                 if let r = myRequest, r.phase != .ready {
                     RequestStatus(request: r).frame(width: 520)
                 }
+                if type == "tv", libraryItem == nil, !requestableSeasons.isEmpty, (status ?? 0) < 5 { seasonPicker }
                 HStack(spacing: 24) {
                     if let it = libraryItem {
                         // it's in the library: play it right here instead of hunting for it
@@ -221,6 +224,7 @@ struct SeerrDetailView: View {
                         Label(L("Requested"), systemImage: "clock").foregroundStyle(Theme.accent)
                     } else {
                         Button { Task { await request() } } label: { Label(L("Request"), systemImage: "plus") }
+                            .disabled(type == "tv" && !requestableSeasons.isEmpty && pickedSeasons.isEmpty)
                     }
                 }
                 if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
@@ -254,6 +258,37 @@ struct SeerrDetailView: View {
         }
     }
 
+    /// Seasons that can still be requested (not in the library, not already requested), season 0 (extras) left out
+    private var requestableSeasons: [(number: Int, name: String)] {
+        let infoSeasons = ((d["mediaInfo"] as? [String: Any])?["seasons"] as? [[String: Any]]) ?? []
+        let taken = Set(infoSeasons.compactMap { s -> Int? in ((s["status"] as? Int) ?? 0) >= 2 ? s["seasonNumber"] as? Int : nil })
+        return ((d["seasons"] as? [[String: Any]]) ?? []).compactMap { s in
+            guard let n = s["seasonNumber"] as? Int, n > 0, !taken.contains(n) else { return nil }
+            return (n, s["name"] as? String ?? L("Season %d", n))
+        }
+    }
+
+    private var seasonPicker: some View {
+        let seasons = requestableSeasons
+        let all = !seasons.isEmpty && pickedSeasons.count == seasons.count
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 18) {
+                if seasons.count > 1 {
+                    Chip(title: L("All seasons"), selected: all) {
+                        pickedSeasons = all ? [] : Set(seasons.map(\.number))
+                    }
+                }
+                ForEach(seasons, id: \.number) { s in
+                    Chip(title: s.name, selected: pickedSeasons.contains(s.number)) {
+                        if pickedSeasons.contains(s.number) { pickedSeasons.remove(s.number) } else { pickedSeasons.insert(s.number) }
+                    }
+                }
+            }
+            .padding(.vertical, 12)
+        }
+        .frame(maxWidth: 1400, alignment: .leading)
+    }
+
     private var facts: String {
         let year = String(((d["releaseDate"] ?? d["firstAirDate"]) as? String ?? "").prefix(4))
         var f = [year]
@@ -276,7 +311,9 @@ struct SeerrDetailView: View {
     private func request() async {
         guard let api = model.api else { return }
         do {
-            _ = try await api.data("/api/seerr/request", method: "POST", body: ["mediaType": type, "mediaId": tmdbId])
+            var body: [String: Any] = ["mediaType": type, "mediaId": tmdbId]
+            if type == "tv" { body["seasons"] = pickedSeasons.sorted() }
+            _ = try await api.data("/api/seerr/request", method: "POST", body: body)
             status = 2
             if let p: RequestPage = try? await api.get("/api/seerr/requests?mine=1&take=50") {
                 myRequest = p.results.first { $0.media.tmdbId == tmdbId && $0.type == type }

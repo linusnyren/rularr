@@ -764,11 +764,12 @@ async function openSeerrItem(type, tmdbId, replay) {
       <p class="overview">${esc(d.overview || 'Ingen beskrivning.')}</p>
       <div class="chips">${(d.genres || []).map(g => `<span class="chip">${esc(g.name)}</span>`).join('')}</div>
       ${type === 'tv' && seasons.length ? `
-        <h2 style="margin-top:18px">Säsonger</h2>
+        <h2 style="margin-top:18px; display:flex; align-items:center; gap:12px">Säsonger
+          ${requestable.length > 1 ? '<button class="btn ghost sm" id="sAllSeasons" type="button">Välj alla</button>' : ''}</h2>
         <div class="season-pick">${seasons.map(s => {
           const st = seasonStatus[s.seasonNumber];
           const lbl = st === 5 ? '<span class="pill ok">Finns</span>' : st === 4 ? '<span class="pill ok">Delvis</span>' : st >= 2 ? '<span class="pill warn">Beställd</span>' : '';
-          return `<label><span>${st >= 2 ? '' : `<input type="checkbox" value="${s.seasonNumber}" checked>`}${esc(s.name)} <span class="muted">${s.episodeCount} avs.</span></span>${lbl}</label>`;
+          return `<label><span>${st >= 2 ? '' : `<input type="checkbox" value="${s.seasonNumber}">`}${esc(s.name)} <span class="muted">${s.episodeCount} avs.</span></span>${lbl}</label>`;
         }).join('')}</div>` : ''}
       <div id="dExtra"></div>
     </div>`;
@@ -776,6 +777,13 @@ async function openSeerrItem(type, tmdbId, replay) {
   seerrExtras(d, type);
 
   $('#sOpenLib')?.addEventListener('click', () => openLibraryItem(mi.jellyfinMediaId));
+  // nothing is picked by default – choose the seasons you want, or all of them
+  $('#sAllSeasons')?.addEventListener('click', () => {
+    const boxes = $$('.season-pick input[type=checkbox]');
+    const all = boxes.every(b => b.checked);
+    boxes.forEach(b => { b.checked = !all; });
+    $('#sAllSeasons').textContent = all ? 'Välj alla' : 'Avmarkera alla';
+  });
   $('#sRequest')?.addEventListener('click', async e => {
     const btn = e.currentTarget;
     const body = { mediaType: type, mediaId: Number(tmdbId) };
