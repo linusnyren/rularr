@@ -28,6 +28,11 @@
 - README rewritten around what you can do
 - **Fixed:** files with MP3 audio that had to be repacked into HLS (e.g. DivX/Xvid AVIs, MKVs) didn't play on
   Apple devices – Apple's HLS doesn't take MP3 inside fMP4. It's now converted (web app and Apple TV)
+- **Plugins – a marketplace for the *arr stack**: Lidarr, FlareSolverr, Unpackerr, Recyclarr and Notifiarr installed
+  as containers laid out like the running stack and wired to it (root folders, download client, Prowlarr, Jellyfin
+  libraries, keys); outside keys asked for in the admin; each plugin gets its own tab (status, web UI, settings,
+  update, restart, uninstall). Apps the user already runs are never touched – only wired and shown. Needs the Docker
+  socket. See [docs/plugins.md](docs/plugins.md)
 - **Deluge instead of qBittorrent**: the downloads panel, pause/resume/remove/recheck and the admin connection
   test work with Deluge (Web UI JSON-RPC); the installer can set it up (also behind the VPN), with the same password,
   the Label plugin, downloads in /data/torrents and Radarr/Sonarr wired to it

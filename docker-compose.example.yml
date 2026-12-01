@@ -26,6 +26,9 @@ services:
       # Expected layout: radarr/config.xml, sonarr/config.xml, prowlarr/config.xml,
       #                     bazarr/config/config.yaml, seerr/settings.json
       # - ./config:/arr-config:ro
+      # Optional: plugins (the marketplace in the admin) – Rularr installs and wires more *arr apps. This gives Rularr
+      # access to Docker, which is root-level access to this machine: only for a server you trust Rularr on.
+      # - /var/run/docker.sock:/var/run/docker.sock
     networks: [arr]
     # Casting to DLNA TVs and Bonjour (the Apple TV app finding Rularr) need host networking (replace ports/networks with):
     # network_mode: host

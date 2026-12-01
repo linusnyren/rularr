@@ -12,6 +12,7 @@ const { Readable } = require('node:stream');
 const os = require('node:os');
 const createConfig = require('./config');
 const hls = require('./hls');
+const createPlugins = require('./plugins');
 const createAdmin = require('./admin');
 const createSubprep = require('./subprep');
 const createShowcase = require('./showcase');
@@ -742,6 +743,8 @@ async function jfAdmin(p) {
 const showcase = createShowcase({ CFG, jfAdmin, send });
 const ratings = createRatings({ CFG, seerrFetch });
 const createTv = require('./tv');
+// the plugin marketplace (more of the *arr ecosystem, installed and wired by Rularr – needs the Docker socket)
+const plugins = createPlugins({ CFG, dataDir: CFG.dataDir, jfApi, svcUrl: id => (config.effective().services[id] || {}).url || '' });
 const tv = createTv({ CFG, send, readJson, createSession, VERSION });
 let recentCache = { t: 0, data: [] };
 async function recentlyWatched() {
@@ -894,6 +897,10 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/ratings') return await ratings.handle(req, res, url, send);
       if (p.startsWith('/api/cast/')) return await castApi(req, res, s, p.slice('/api/cast'.length), url);
       if (p === '/api/admin/subprep') return s.isAdmin ? send(res, 200, subprep.status()) : send(res, 403, { error: 'Kräver administratör' });
+      if (p === '/api/admin/plugins' || p.startsWith('/api/admin/plugins/')) {
+        if (!s.isAdmin) return send(res, 403, { error: 'Kräver administratör' });
+        return await plugins.handle(req, res, send, readJson, p.slice('/api/admin/plugins'.length));
+      }
       if (p.startsWith('/api/admin/')) return await admin.handle(req, res, s, p.slice('/api/admin'.length), url);
       return send(res, 404, { error: 'Finns inte' });
     }

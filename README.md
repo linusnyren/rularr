@@ -59,6 +59,8 @@ library with friends who run Rularr too.
 - Settings for **every** service with the important ones first, quick actions, live status.
 - Indexers: public ones added automatically, private ones (TorrentLeech, IPTorrents …) with a form, a drag-to-sort
   priority list.
+- **Plugins**: a marketplace for more of the *arr world – Lidarr, FlareSolverr, Unpackerr, Recyclarr, Notifiarr –
+  installed and wired to the stack by Rularr, each with its own settings tab. See [docs/plugins.md](docs/plugins.md)
 
 > **Languages:** English and Swedish – picked from your browser, computer or Apple TV language and changeable per user.
 > More translations are welcome – see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -159,6 +161,7 @@ More in [docs/playback.md](docs/playback.md).
 - [HTTPS & remote access](docs/https.md)
 - [Playback](docs/playback.md) – formats, quality, subtitles, AirPlay and casting
 - [Administration](docs/admin.md)
+- [Plugins](docs/plugins.md) – the marketplace for more *arr apps
 - [Architecture](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)
 

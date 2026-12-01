@@ -135,17 +135,26 @@ function openAdmin(tab) {
   el.hidden = false;
   document.body.style.overflow = 'hidden';
   pushOverlay('admin', () => { el.hidden = true; if ($('#modal').hidden && $('#player').hidden) document.body.style.overflow = ''; });
-  renderAdminNav();
+  renderAdminNav(); loadPluginTabs();
   showAdminTab(ADM.tab);
 }
 const ADMIN_TABS = [
-  ['overview', 'Översikt', '◎'], ['users', 'Användare', '👥'], ['sharing', 'Delning', '🤝'], ['connections', 'Anslutningar', '🔌'],
+  ['overview', 'Översikt', '◎'], ['users', 'Användare', '👥'], ['sharing', 'Delning', '🤝'], ['connections', 'Anslutningar', '🔌'], ['plugins', 'Tillägg', '🧩'],
   ['jellyfin', 'Jellyfin', '▶'], ['seerr', 'Seerr', '★'], ['radarr', 'Radarr', '🎬'], ['sonarr', 'Sonarr', '📺'],
   ['prowlarr', 'Prowlarr', '🔎'], ['bazarr', 'Bazarr', '💬'], ['qbittorrent', 'qBittorrent', '⇣'],
 ];
+// installed plugins get their own tab (settings, status, update …) – filled in when the plugin list is loaded
+let PLUGIN_TABS = [];
+async function loadPluginTabs() {
+  try {
+    const d = await api('/api/admin/plugins');
+    PLUGIN_TABS = d.plugins.filter(p => p.installed).map(p => [`plugin:${p.id}`, p.name, p.icon]);
+  } catch { PLUGIN_TABS = []; }
+  renderAdminNav();
+}
 function renderAdminNav() {
   const deluge = state.me && state.me.features && state.me.features.downloadClient === 'deluge';
-  $('#adminNav').innerHTML = ADMIN_TABS.filter(([id]) => !(deluge && id === 'qbittorrent')).map(([id, name, ico]) => `<button data-tab="${id}" class="${id === ADM.tab ? 'on' : ''}"><span class="ico">${ico}</span>${name}</button>`).join('');
+  $('#adminNav').innerHTML = [...ADMIN_TABS, ...PLUGIN_TABS].filter(([id]) => !(deluge && id === 'qbittorrent')).map(([id, name, ico]) => `<button data-tab="${id}" class="${id === ADM.tab ? 'on' : ''}"><span class="ico">${ico}</span>${name}</button>`).join('');
 }
 $('#adminNav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showAdminTab(b.dataset.tab); });
 $('#adminClose').addEventListener('click', closeTop);
@@ -156,9 +165,9 @@ async function showAdminTab(id) {
   const c = $('#adminBody');
   c.innerHTML = '';
   c.scrollTop = 0;
-  const t = ADMIN_TABS.find(x => x[0] === id);
+  const t = [...ADMIN_TABS, ...PLUGIN_TABS].find(x => x[0] === id);
   c.insertAdjacentHTML('beforeend', `<h2 class="adm-title">${t ? t[1] : ''}</h2>`);
-  try { await (ADMIN_VIEWS[id] || (() => {}))(c); } catch (e) { c.insertAdjacentHTML('beforeend', `<div class="empty">Fel: ${esc(e.message)}</div>`); }
+  try { await (ADMIN_VIEWS[id] || (id.startsWith('plugin:') ? c2 => pluginView(c2, id.slice(7)) : () => {}))(c); } catch (e) { c.insertAdjacentHTML('beforeend', `<div class="empty">Fel: ${esc(e.message)}</div>`); }
 }
 
 // ---------------------------------------------------------------- vyer
@@ -747,5 +756,109 @@ function addIndexerCard(c, existing) {
       else $('#idxPublicMsg').textContent = failed.length ? `Svarade inte just nu: ${failed.join(', ')}` : 'Alla finns redan';
     } catch (err) { toast(err.message, true); }
     e.target.disabled = false;
+  });
+}
+
+
+// ---------------------------------------------------------------- tillägg (the plugin marketplace)
+const pluginStatePill = p => !p.status ? '' : p.status.running ? '<span class="pill ok">Kör</span>'
+  : p.status.exists ? `<span class="pill warn">${esc(p.status.state)}</span>` : '';
+const pluginUiUrl = p => p.port ? `${location.protocol}//${location.hostname}:${p.port}` : '';
+function pluginFieldsHtml(p, prefix) {
+  const f = Object.entries(p.fields || {}).map(([k, d]) => `<label class="fld"><span class="fld-name">${esc(d.label)}</span><input data-pf="${k}" value="${esc((p.settings || {})[k] ?? d.def ?? '')}"></label>`);
+  const n = Object.entries(p.needs || {}).map(([k, d]) => `<label class="fld"><span class="fld-name">${esc(d.label)}</span><input data-pf="${k}" type="password" placeholder="${(p.settings || {})[k] ? '•••••• (sparad)' : ''}" autocomplete="off"><span class="muted small">${esc(d.help || '')}</span></label>`);
+  return [...f, ...n].join('');
+}
+const pluginFieldValues = root => Object.fromEntries($$('[data-pf]', root).filter(i => i.value && i.value !== '••••••').map(i => [i.dataset.pf, i.value.trim()]));
+async function followPluginJob(id, out) {
+  for (;;) {
+    const j = await api(`/api/admin/plugins/${id}/job`).catch(() => null);
+    if (j) out.innerHTML = `<pre class="plog">${esc(j.log.join('\n'))}</pre>`;
+    if (!j || !j.running) { loadPluginTabs(); return j; }
+    await new Promise(r => setTimeout(r, 1500));
+  }
+}
+ADMIN_VIEWS.plugins = async c => {
+  const d = await api('/api/admin/plugins');
+  if (!d.docker) {
+    c.insertAdjacentHTML('beforeend', `<section class="adm-card"><div class="adm-card-body"><div class="net warn">Rularr har ingen åtkomst till Docker, så tillägg kan inte installeras härifrån. Lägg till <code>- /var/run/docker.sock:/var/run/docker.sock</code> under <code>volumes:</code> för Rularr i docker-compose.yml och starta om. Det ger Rularr samma rättigheter som Docker på datorn – gör det bara på en server du litar på.</div></div></section>`);
+  } else if (d.contextError) {
+    c.insertAdjacentHTML('beforeend', `<div class="net warn">${esc(d.contextError)}</div>`);
+  } else if (d.context) {
+    c.insertAdjacentHTML('beforeend', `<p class="muted">Tilläggen läggs upp som resten av stacken: nätverket <b>${esc(d.context.network)}</b>, inställningar i <code>${esc(d.context.configRoot)}</code>, media i <code>${esc(d.context.dataDir)}</code> – och kopplas ihop med Radarr, Sonarr, Prowlarr, nedladdningsklienten och Jellyfin där det går.</p>`);
+  }
+  const groups = {};
+  d.plugins.forEach(p => (groups[p.category] = groups[p.category] || []).push(p));
+  c.insertAdjacentHTML('beforeend', Object.entries(groups).map(([cat, list]) => `<h3 class="adm-sub">${esc(cat)}</h3><div class="plugin-grid">${list.map(p => `
+    <section class="adm-card plugin" data-plugin="${p.id}">
+      <div class="adm-card-head"><h3>${esc(p.icon)} ${esc(p.name)} ${pluginStatePill(p)}</h3><p class="muted">${esc(p.desc)}</p></div>
+      <div class="adm-card-body">
+        ${!p.installed && p.status && p.status.exists && !p.status.managed ? `<div class="net ok">Finns redan – uppsatt utanför Rularr. Rularr rör inte containern, men kan koppla ihop den med resten och visa den i menyn.</div>
+            <div class="adm-actions"><button class="btn btn-primary" data-wire="${p.id}">Koppla ihop</button><button class="btn" data-adopt="${p.id}">Visa i menyn</button>${pluginUiUrl(p) ? `<a class="btn ghost" href="${pluginUiUrl(p)}" target="_blank" rel="noopener">Öppna</a>` : ''}</div>`
+        : p.installed ? `<div class="adm-actions"><button class="btn" data-open-tab="plugin:${p.id}">Inställningar</button>${pluginUiUrl(p) ? `<a class="btn ghost" href="${pluginUiUrl(p)}" target="_blank" rel="noopener">Öppna ${esc(p.name)}</a>` : ''}</div>`
+          : `${pluginFieldsHtml(p)}<div class="adm-actions"><button class="btn btn-primary" data-install="${p.id}" ${d.docker ? '' : 'disabled'}>Installera</button><a class="muted small" href="${esc(p.website)}" target="_blank" rel="noopener">Om ${esc(p.name)}</a></div>`}
+        <div class="pjob"></div>
+      </div>
+    </section>`).join('')}</div>`).join(''));
+  c.addEventListener('click', async e => {
+    const tab = e.target.closest('[data-open-tab]');
+    if (tab) return showAdminTab(tab.dataset.openTab);
+    const ad = e.target.closest('[data-adopt]');
+    if (ad) { await api(`/api/admin/plugins/${ad.dataset.adopt}/adopt`, { method: 'POST' }); await loadPluginTabs(); return showAdminTab(`plugin:${ad.dataset.adopt}`); }
+    const w = e.target.closest('[data-wire]');
+    if (w) {
+      w.disabled = true;
+      try { await api(`/api/admin/plugins/${w.dataset.wire}/wire`, { method: 'POST' }); const j = await followPluginJob(w.dataset.wire, $('.pjob', w.closest('[data-plugin]'))); toast(j && j.ok ? 'Ihopkopplat' : 'Misslyckades – se loggen', !(j && j.ok)); }
+      catch (err) { toast(err.message, true); }
+      w.disabled = false;
+      return;
+    }
+    const b = e.target.closest('[data-install]'); if (!b) return;
+    const card = b.closest('[data-plugin]'), id = b.dataset.install;
+    b.disabled = true;
+    try {
+      await api(`/api/admin/plugins/${id}/install`, { method: 'POST', body: { settings: pluginFieldValues(card) } });
+      const j = await followPluginJob(id, $('.pjob', card));
+      toast(j && j.ok ? `${b.closest('[data-plugin]').querySelector('h3').textContent.trim()} är installerat` : 'Installationen misslyckades – se loggen', !(j && j.ok));
+      if (j && j.ok) showAdminTab(`plugin:${id}`);
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+  });
+};
+async function pluginView(c, id) {
+  const d = await api('/api/admin/plugins');
+  const p = d.plugins.find(x => x.id === id);
+  if (!p) { c.insertAdjacentHTML('beforeend', '<div class="empty">Okänt tillägg.</div>'); return; }
+  const s = p.status || {};
+  c.insertAdjacentHTML('beforeend', `
+    <section class="adm-card"><div class="adm-card-head"><h3>${esc(p.icon)} ${esc(p.name)} ${pluginStatePill(p)}</h3><p class="muted">${esc(p.desc)}</p></div>
+      <div class="adm-card-body">
+        <div class="muted small">${s.exists ? `Container <code>${esc(id)}</code> · ${esc(s.image || '')} · ${esc(s.state || '')}${s.started ? ` sedan ${new Date(s.started).toLocaleString(LOCALE)}` : ''}` : 'Containern finns inte – installera om.'}</div>
+        <div class="adm-actions">
+          ${pluginUiUrl(p) ? `<a class="btn btn-primary" href="${pluginUiUrl(p)}" target="_blank" rel="noopener">Öppna ${esc(p.name)}</a>` : ''}
+          ${p.adopted ? `<button class="btn" data-pact="wire">Koppla ihop</button><button class="btn" data-pact="restart">Starta om</button>
+          <button class="btn ghost" data-pact="remove">Ta bort från menyn</button>` : `<button class="btn" data-pact="update">Uppdatera</button><button class="btn" data-pact="restart">Starta om</button>
+          <button class="btn ghost btn-danger" data-pact="remove">Avinstallera</button>`}
+        </div>
+        <div class="pjob"></div>
+      </div></section>
+    ${!p.adopted && (Object.keys(p.fields || {}).length || Object.keys(p.needs || {}).length) ? `<section class="adm-card"><div class="adm-card-head"><h3>Inställningar</h3><p class="muted">Sparas och tillämpas – containern skapas om och kopplas ihop igen.</p></div>
+      <div class="adm-card-body" id="pSettings">${pluginFieldsHtml(p)}<div class="adm-actions"><button class="btn btn-primary" data-pact="apply">Spara och tillämpa</button></div></div></section>` : ''}`);
+  c.addEventListener('click', async e => {
+    const b = e.target.closest('[data-pact]'); if (!b) return;
+    const act = b.dataset.pact, out = $('.pjob', c);
+    try {
+      if (act === 'remove') {
+        if (!confirm(p.adopted ? `Ta bort ${p.name} från menyn? Containern påverkas inte.` : `Avinstallera ${p.name}? Containern tas bort; inställningarna ligger kvar i config-mappen.`)) return;
+        await api(`/api/admin/plugins/${id}`, { method: 'DELETE' });
+        toast(`${p.name} är avinstallerat`);
+        await loadPluginTabs();
+        return showAdminTab('plugins');
+      }
+      if (act === 'restart') { await api(`/api/admin/plugins/${id}/restart`, { method: 'POST' }); toast('Startar om'); return; }
+      const path = act === 'apply' ? 'install' : act === 'wire' ? 'wire' : 'update';
+      await api(`/api/admin/plugins/${id}/${path}`, { method: 'POST', body: { settings: act === 'apply' ? pluginFieldValues($('#pSettings')) : {} } });
+      const j = await followPluginJob(id, out);
+      toast(j && j.ok ? 'Klart' : 'Misslyckades – se loggen', !(j && j.ok));
+    } catch (err) { toast(err.message, true); }
   });
 }
