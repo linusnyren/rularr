@@ -163,7 +163,8 @@ struct RequestStatus: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Circle().fill(color).frame(width: 10, height: 10)
-                Text(request.statusText).font(.caption.bold()).lineLimit(1)
+                Text(request.statusText).font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if request.phase == .coming {
                 if let p = request.progress { ProgressBar(value: p) }
