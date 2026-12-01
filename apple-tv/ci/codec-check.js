@@ -293,6 +293,24 @@ async function check(item, user, variant, { audioIndex, subIndex, label }, expor
   fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 2));
   if (process.env.EXPORT) {
     const cases = results.filter(r => r.round === rounds && r.case).map(r => r.case);
+    // diagnostic: streams Jellyfin labels with the maximum BANDWIDTH (it couldn't work out the bitrate) get a twin with
+    // the real bitrate from the segment sizes – shows whether AVPlayer minds the inflated number
+    for (const c of [...cases]) {
+      const dir = `${process.env.EXPORT}/${c.dir}`;
+      let m; try { m = fs.readFileSync(`${dir}/master.m3u8`, 'utf8'); } catch { continue; }
+      const bw = Number((m.match(/BANDWIDTH=(\d+)/) || [])[1] || 0);
+      if (bw < 100e6) continue;
+      const main = fs.readFileSync(`${dir}/main.m3u8`, 'utf8');
+      const secs = [...main.matchAll(/#EXTINF:([\d.]+)/g)].reduce((s, x) => s + Number(x[1]), 0) || 1;
+      const bytes = fs.readdirSync(dir).filter(f => /^seg\d+\.m4s$/.test(f)).reduce((s, f) => s + fs.statSync(`${dir}/${f}`).size, 0);
+      const real = Math.ceil(bytes * 8 / secs * 1.2);
+      const twin = `${c.dir}-realbw`;
+      fs.mkdirSync(`${process.env.EXPORT}/${twin}`, { recursive: true });
+      for (const f of fs.readdirSync(dir)) fs.copyFileSync(`${dir}/${f}`, `${process.env.EXPORT}/${twin}/${f}`);
+      fs.writeFileSync(`${process.env.EXPORT}/${twin}/master.m3u8`, m.replace(/BANDWIDTH=\d+/g, `BANDWIDTH=${real}`).replace(/AVERAGE-BANDWIDTH=\d+/g, `AVERAGE-BANDWIDTH=${real}`));
+      cases.push({ ...c, id: `${c.id}-realbw`, dir: twin, label: `${c.label} (real bandwidth)` });
+      console.log(`${c.label}: BANDWIDTH ${bw} → twin with ${real}`);
+    }
     fs.writeFileSync(`${process.env.EXPORT}/cases.json`, JSON.stringify(cases, null, 1));
     console.log(`\n${cases.length} streams saved for the app's playback test`);
   }
