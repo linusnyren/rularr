@@ -2,6 +2,7 @@
 // Engelsk ordbok för installationen – används av webbguiden och terminalläget.
 window.I18N_EN = {
   exact: {
+    'Nedladdningsklient – i stället för qBittorrent': 'Download client – instead of qBittorrent',
     'Installera Rularr': 'Install Rularr', 'One place to rule them all – installation av hela mediastacken': 'One place to rule them all – installs the whole media stack',
     'Tjänster': 'Services', 'Mappar': 'Folders', 'Konto': 'Account', 'Sökkällor': 'Indexers', 'Granska': 'Review', 'Installera': 'Install',
     'Vad vill du ha?': 'What would you like?', 'Jellyfin och Rularr ingår alltid. Resten kan du lägga till eller ta bort senare.': 'Jellyfin and Rularr are always included. You can add or remove the rest later.',

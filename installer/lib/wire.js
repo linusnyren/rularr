@@ -46,6 +46,7 @@ const CLOUDFLARE = new Set(['1337x']);   // needs FlareSolverr
 
 module.exports = async function wire(a, ctx, log) {
   const { dir, qbHost, on, base } = ctx;
+  const g = ctx.g || {};
   const readConfig = ctx.readConfig || ((id, rel) => fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8')); // base(id) → http://<host>:<port>
   const user = a.username, pass = a.password, qbPass = a.qbitPassword || a.password;
   // language and country for metadata, libraries and subtitles – follows the user's language
@@ -107,19 +108,51 @@ module.exports = async function wire(a, ctx, log) {
   }
   if (on('bazarr')) keys.bazarr = await waitForFile(() => readConfig('bazarr', 'config/config.yaml'), /^\s*apikey:\s*['"]?([^'"\s]+)/m);
 
+  // Deluge: sign in, connect the web UI to the daemon, the Label plugin (Radarr/Sonarr sort downloads by label),
+  // downloads in /data/torrents (hardlinks to the library) and the fixed torrent port
+  const useDeluge = !!g.useDeluge;
+  if (useDeluge) {
+    await step('Deluge: inloggning, etiketter och nedladdningsmapp', async () => {
+      const J = base('deluge') + '/json';
+      await waitFor(J, log, 'Deluge', { ok: r => r.status < 500 });
+      let cookie = '';
+      const rpc = async (method, params = []) => {
+        const r = await fetch(J, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ method, params, id: 1 }) });
+        const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0];
+        const j = await r.json(); if (j.error) throw new Error(`Deluge ${method}: ${j.error.message}`); return j.result;
+      };
+      if (!(await rpc('auth.login', [qbPass]))) throw new Error('Deluge nekade lösenordet');
+      for (let i = 0; i < 30 && !(await rpc('web.connected')); i++) {
+        const hosts = await rpc('web.get_hosts');
+        if (hosts && hosts[0]) await rpc('web.connect', [hosts[0][0]]).catch(() => {});
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      await rpc('core.enable_plugin', ['Label']).catch(() => {});
+      await rpc('core.set_config', [{ download_location: '/data/torrents', move_completed: false, random_port: false, listen_ports: [g.torrentPort, g.torrentPort] }]);
+    });
+  }
+
   // qBittorrent's web UI starts a while after the container (403 = up but needs sign-in)
-  if (on('qbittorrent')) await waitFor(`${base('qbittorrent')}/api/v2/app/version`, log, 'qBittorrent', { ok: r => r.status === 403 || r.ok });
+  if (on('qbittorrent') && !useDeluge) await waitFor(`${base('qbittorrent')}/api/v2/app/version`, log, 'qBittorrent', { ok: r => r.status === 403 || r.ok });
 
   // ---------- Radarr / Sonarr ----------
   for (const [id, root, cat] of [['radarr', '/data/media/movies', 'movieCategory'], ['sonarr', '/data/media/tv', 'tvCategory']]) {
     if (!on(id) || !keys[id]) continue;
-    await step(`${id === 'radarr' ? 'Radarr' : 'Sonarr'}: mediamapp, qBittorrent och Jellyfin`, async () => {
+    await step(`${id === 'radarr' ? 'Radarr' : 'Sonarr'}: mediamapp, ${useDeluge ? 'Deluge' : 'qBittorrent'} och Jellyfin`, async () => {
       const B = base(id) + '/api/v3';
       const H = { 'X-Api-Key': keys[id] };
       await waitFor(B + '/system/status?apikey=' + keys[id], log, id, { ok: r => r.ok });
       const roots = (await http(B + '/rootfolder', { headers: H })).json;
       if (!roots.some(r => r.path === root)) await http(B + '/rootfolder', { method: 'POST', headers: H, body: { path: root } });
-      if (on('qbittorrent')) {
+      if (useDeluge) {
+        const clients = (await http(B + '/downloadclient', { headers: H })).json;
+        if (!clients.some(c => c.implementation === 'Deluge')) {
+          const schema = (await http(B + '/downloadclient/schema', { headers: H })).json.find(s => s.implementation === 'Deluge');
+          const set = { host: g.delugeHost, port: 8112, password: qbPass, [cat]: id };
+          schema.fields.forEach(f => { if (f.name in set) f.value = set[f.name]; });
+          await http(B + '/downloadclient?forceSave=true', { method: 'POST', headers: H, body: { ...schema, name: 'Deluge', enable: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true } });
+        }
+      } else if (on('qbittorrent')) {
         const clients = (await http(B + '/downloadclient', { headers: H })).json;
         if (!clients.some(c => c.implementation === 'QBittorrent')) {
           const schema = (await http(B + '/downloadclient/schema', { headers: H })).json.find(s => s.implementation === 'QBittorrent');

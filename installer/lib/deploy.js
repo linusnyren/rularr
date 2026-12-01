@@ -105,6 +105,17 @@ async function deploy(a, log) {
       if (!vol) fs.writeFileSync(conf, qbConf);
     }
   }
+  // Deluge: its Web UI password = the same one qBittorrent would have had (salted SHA-1, as Deluge stores it)
+  let delugeConf = null;
+  if (g.useDeluge) {
+    const conf = path.join(dir, 'config', 'deluge', 'web.conf');
+    if (vol || !fs.existsSync(conf)) {
+      const salt = require('crypto').randomBytes(20).toString('hex');
+      const sha1 = require('crypto').createHash('sha1').update(salt + a.qbitPassword).digest('hex');
+      delugeConf = JSON.stringify({ file: 2, format: 1 }, null, 4) + JSON.stringify({ pwd_salt: salt, pwd_sha1: sha1, first_login: false }, null, 4);
+      if (!vol) { fs.mkdirSync(path.dirname(conf), { recursive: true }); fs.writeFileSync(conf, delugeConf); }
+    }
+  }
   const volName = id => `${a.project}_${id}-config`;
 
   log('step', 'Skriver docker-compose.yml och .env');
@@ -118,6 +129,11 @@ async function deploy(a, log) {
   // .env has the computer's (so `docker compose up` also works directly on the computer)
   const hostEnv = a.hostDir && a.hostDir !== a.installDir ? { RULARR_HOME: host(a.hostDir), MEDIA_DIR: host(a.mediaDir) } : {};
   const compose = (...args) => run('docker', ['compose', '--project-directory', dir, '-f', path.join(dir, 'docker-compose.yml'), '--env-file', path.join(dir, '.env'), ...args], { cwd: dir, env: hostEnv }, log);
+  if (vol && delugeConf) {
+    await compose('create', '--remove-orphans');
+    execFileSync('docker', ['run', '--rm', '-i', '-v', `${volName('deluge')}:/c`, 'alpine:3.20', 'sh', '-c',
+      `[ -f /c/web.conf ] || { cat > /c/web.conf && chown -R ${a.puid}:${a.pgid} /c; }`], { input: delugeConf, stdio: ['pipe', 'pipe', 'pipe'] });
+  }
   if (vol && qbConf) {
     // create containers and volumes without starting, put qBittorrent's settings in its volume (first time only)
     await compose('create', '--remove-orphans');
@@ -133,7 +149,7 @@ async function deploy(a, log) {
     try {
       execFileSync('docker', ['network', 'connect', `${a.project}_default`, os.hostname()], { stdio: 'pipe' });
     } catch { /* already connected */ }
-    const internal = { qbittorrent: g.qbHost };
+    const internal = { qbittorrent: g.qbHost, deluge: g.delugeHost };
     base = id => `http://${internal[id] || id}:${SERVICES[id].port}`;
   }
   log('step', 'Kopplar ihop tjänsterna');
@@ -143,7 +159,7 @@ async function deploy(a, log) {
     : fs.readFileSync(path.join(dir, 'config', id, rel), 'utf8');
   // Rularr itself: on the host network (Linux) via the computer's address, otherwise inside the stack network
   const rularrUrl = a.hostNetwork ? `http://${a.hostIp || '127.0.0.1'}:${g.ports.rularr}` : base('rularr');
-  const result = await wire(a, { dir, qbHost: g.qbHost, on, base, readConfig, rularrUrl }, log);
+  const result = await wire(a, { dir, qbHost: g.qbHost, g, on, base, readConfig, rularrUrl }, log);
   if (env.inContainer) { try { execFileSync('docker', ['network', 'disconnect', `${a.project}_default`, os.hostname()], { stdio: 'pipe' }); } catch {} }
   return { ...result, ports: g.ports, qbitPassword: a.qbitPassword !== a.password ? a.qbitPassword : null };
 }

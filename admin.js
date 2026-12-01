@@ -19,6 +19,7 @@ module.exports = function createAdmin({ config, send, readBody }) {
     prowlarr: { base: '/api/v1', auth: c => ({ 'X-Api-Key': c.apiKey }), status: '/system/status' },
     bazarr: { base: '/api', auth: c => ({ 'X-API-KEY': c.apiKey }), status: '/system/status' },
     qbittorrent: { base: '/api/v2', auth: () => ({}), status: '/app/version' },
+    deluge: { base: '', auth: () => ({}), status: '/json' },
     homeassistant: { base: '/api', auth: c => ({ Authorization: `Bearer ${c.token}` }), status: '/' },
   };
 
@@ -27,6 +28,7 @@ module.exports = function createAdmin({ config, send, readBody }) {
     jellyfin: hosts('jellyfin').map(h => h + ':8096'),
     seerr: [...['seerr', 'jellyseerr', 'overseerr'].map(n => `http://${n}:5055`), ...hosts('x').slice(1).map(h => h + ':5055')],
     qbittorrent: [...['qbittorrent', 'gluetun'].map(n => `http://${n}:8080`), ...hosts('x').slice(1).map(h => h + ':8080')],
+    deluge: [...['deluge', 'gluetun'].map(n => `http://${n}:8112`), ...hosts('x').slice(1).map(h => h + ':8112')],
     radarr: hosts('radarr').map(h => h + ':7878'),
     sonarr: hosts('sonarr').map(h => h + ':8989'),
     prowlarr: hosts('prowlarr').map(h => h + ':9696'),
@@ -62,8 +64,22 @@ module.exports = function createAdmin({ config, send, readBody }) {
     }
   }
 
+  // Deluge: JSON-RPC – sign in with the Web UI password, then ask the daemon for its version
+  async function delugeStatus(c, t0) {
+    const rpc = async (method, params, cookie) => {
+      const r = await fetch(c.url.replace(/\/+$/, '') + '/json', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+        body: JSON.stringify({ method, params, id: 1 }), signal: AbortSignal.timeout(10000) });
+      return { j: await r.json(), cookie: (r.headers.get('set-cookie') || '').split(';')[0] || cookie };
+    };
+    const login = await rpc('auth.login', [c.password || 'deluge']);
+    if (!login.j.result) return { ok: false, error: 'fel lösenord', ms: Date.now() - t0 };
+    const info = await rpc('web.get_host_status', [((await rpc('web.get_hosts', [], login.cookie)).j.result || [[]])[0][0]], login.cookie).catch(() => ({ j: {} }));
+    return { ok: true, version: String((info.j.result || [])[2] || 'Deluge'), ms: Date.now() - t0 };
+  }
+
   async function status(id, c) {
     const t0 = Date.now();
+    if (id === 'deluge') { try { return await delugeStatus(c, t0); } catch (e) { return { ok: false, error: e.cause?.code || e.message, ms: Date.now() - t0 }; } }
     try {
       const r = await call(id, c, 'GET', API[id].status);
       const text = await r.text();
@@ -105,7 +121,7 @@ module.exports = function createAdmin({ config, send, readBody }) {
         for (const u of list) {
           const st = await status(id, { ...c, url: u });
           // answers 401 = right service but the key is missing – good enough to save the address
-          if (st.ok || /HTTP 401|HTTP 403/.test(st.error || '')) { found[id] = { url: u, ok: st.ok }; patch.services[id] = { url: u }; return; }
+          if (st.ok || /HTTP 401|HTTP 403|fel lösenord/.test(st.error || '')) { found[id] = { url: u, ok: st.ok }; patch.services[id] = { url: u }; return; }
         }
         found[id] = { ok: false };
       }));

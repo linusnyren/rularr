@@ -11,6 +11,7 @@ const SERVICES = {
   sonarr: { name: 'Sonarr', desc: 'Hämtar serier automatiskt', port: 8989, default: true },
   prowlarr: { name: 'Prowlarr', desc: 'Hanterar indexerare (sökkällor) åt Radarr och Sonarr', port: 9696, default: true },
   qbittorrent: { name: 'qBittorrent', desc: 'Nedladdningsklient', port: 8080, default: true },
+  deluge: { name: 'Deluge', desc: 'Nedladdningsklient – i stället för qBittorrent', port: 8112, default: false },
   bazarr: { name: 'Bazarr', desc: 'Hämtar undertexter automatiskt', port: 6767, default: true },
   flaresolverr: { name: 'FlareSolverr', desc: 'Hjälper Prowlarr med sajter som har Cloudflare-skydd', port: 8191, default: false },
 };
@@ -77,9 +78,13 @@ function generate(a) {
   const useVol = id => { if (vol) volumes.push(`${id}-config`); };
   const on = id => !!a.services[id] || !!SERVICES[id].required;
   const P = id => SERVICES[id].port + Number(a.portOffset || 0);
-  const vpn = a.vpn.enabled && on('qbittorrent');
+  // one torrent client: Deluge if chosen, otherwise qBittorrent
+  const useDeluge = on('deluge');
+  const qbOn = on('qbittorrent') && !useDeluge;
+  const vpn = a.vpn.enabled && (qbOn || useDeluge);
   const tp = 6881 + Number(a.portOffset || 0); // torrentport
   const qbHost = vpn ? 'gluetun' : 'qbittorrent';
+  const delugeHost = vpn ? 'gluetun' : 'deluge';
   const L = [];
   const lsio = (id, image, extra = []) => {
     L.push(`  ${id}:`, `    image: ${image}`, '    restart: unless-stopped', '    environment:', '      PUID: ${PUID}', '      PGID: ${PGID}', '      TZ: ${TZ}', '      UMASK: "002"', ...extra);
@@ -113,9 +118,16 @@ function generate(a) {
     L.push('  gluetun:', '    image: qmcgaw/gluetun:latest', '    restart: unless-stopped', '    cap_add: [NET_ADMIN]', '    devices:', '      - /dev/net/tun:/dev/net/tun',
       '    environment:', '      TZ: ${TZ}', `      VPN_SERVICE_PROVIDER: ${q(a.vpn.provider)}`, '      VPN_TYPE: wireguard', '      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY}',
       `      WIREGUARD_ADDRESSES: ${q(a.vpn.addresses)}`, `      SERVER_COUNTRIES: ${q(a.vpn.countries)}`,
-      '    ports:', `      - "${P('qbittorrent')}:8080"`, `      - "${tp}:${tp}"`, `      - "${tp}:${tp}/udp"`);
+      '    ports:', useDeluge ? `      - "${P('deluge')}:8112"` : `      - "${P('qbittorrent')}:8080"`, `      - "${tp}:${tp}"`, `      - "${tp}:${tp}/udp"`);
   }
-  if (on('qbittorrent')) {
+  if (useDeluge) {
+    lsio('deluge', 'lscr.io/linuxserver/deluge:latest');
+    if (vpn) L.push('    network_mode: "service:gluetun"', '    depends_on: [gluetun]');
+    else L.push('    ports:', `      - "${P('deluge')}:8112"`, `      - "${tp}:${tp}"`, `      - "${tp}:${tp}/udp"`);
+    L.push('    volumes:', cfg('deluge', '/config'), '      - ${MEDIA_DIR}:/data');
+    useVol('deluge');
+  }
+  if (qbOn) {
     lsio('qbittorrent', 'lscr.io/linuxserver/qbittorrent:latest', ['      WEBUI_PORT: 8080']);
     if (vpn) L.push('    network_mode: "service:gluetun"', '    depends_on: [gluetun]');
     else L.push('    ports:', `      - "${P('qbittorrent')}:8080"`, `      - "${tp}:${tp}"`, `      - "${tp}:${tp}/udp"`);
@@ -137,14 +149,15 @@ function generate(a) {
   if (hostNet) L.push(`      PORT: "${P('rularr')}"`);
   else if (a.hostIp) L.push(`      PUBLIC_URL: http://${a.hostIp}:${P('rularr')}`);
   if (on('seerr')) L.push(`      SEERR_URL: ${svcUrl('seerr', 5055)}`);
-  if (on('qbittorrent')) L.push(`      QBIT_URL: ${hostNet ? `http://127.0.0.1:${P('qbittorrent')}` : `http://${qbHost}:8080`}`, '      QBIT_USER: ${ADMIN_USER}', '      QBIT_PASS: ${QBIT_PASSWORD}');
+  if (qbOn) L.push(`      QBIT_URL: ${hostNet ? `http://127.0.0.1:${P('qbittorrent')}` : `http://${qbHost}:8080`}`, '      QBIT_USER: ${ADMIN_USER}', '      QBIT_PASS: ${QBIT_PASSWORD}');
+  if (useDeluge) L.push(`      DELUGE_URL: ${hostNet ? `http://127.0.0.1:${P('deluge')}` : `http://${delugeHost}:8112`}`, '      DELUGE_PASS: ${QBIT_PASSWORD}');
   for (const id of ['radarr', 'sonarr', 'prowlarr', 'bazarr']) if (on(id)) L.push(`      ${id.toUpperCase()}_URL: ${svcUrl(id, SERVICES[id].port)}`);
   if (!hostNet) L.push('    ports:', `      - "${P('rularr')}:8585"`);
   L.push('    volumes:', '      - '+home+'/config/rularr:/data');
   // Rularr reads the API keys from the services' settings
   if (vol) for (const v of volumes.filter(v => v.endsWith('-config'))) L.push(`      - ${v}:/arr-config/${v.replace(/-config$/, '')}:ro`);
   else L.push('      - '+home+'/config:/arr-config:ro');
-  const deps = ['jellyfin', 'seerr', 'radarr', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent'].filter(on);
+  const deps = ['jellyfin', 'seerr', 'radarr', 'sonarr', 'prowlarr', 'bazarr', qbOn ? 'qbittorrent' : null, useDeluge ? 'deluge' : null].filter(x => x && on(x));
   L.push(`    depends_on: [${deps.join(', ')}]`);
   if (volumes.length) L.push('', '# the services\' settings (back up with e.g. `docker run --rm -v <volume>:/v -v .:/b alpine tar czf /b/<volume>.tgz -C /v .`)', 'volumes:', ...volumes.map(v => `  ${v}:`));
 
@@ -155,7 +168,7 @@ function generate(a) {
     ...(vpn ? [`WIREGUARD_PRIVATE_KEY=${a.vpn.privateKey}`] : []),
   ].join('\n') + '\n';
 
-  return { compose: L.join('\n') + '\n', env, qbHost, torrentPort: tp, volumes, ports: Object.fromEntries(Object.keys(SERVICES).filter(on).map(id => [id, P(id)])) };
+  return { compose: L.join('\n') + '\n', env, qbHost, delugeHost, useDeluge, torrentPort: tp, volumes, ports: Object.fromEntries(Object.keys(SERVICES).filter(on).map(id => [id, P(id)])) };
 }
 
 module.exports = { SERVICES, defaults, validate, generate, qbitPassword, isWinPath, normPath, isAbs };

@@ -10,6 +10,8 @@ const SERVICES = {
   jellyfin: { name: 'Jellyfin', required: true, fields: { url: 'JELLYFIN_URL', apiKey: 'JELLYFIN_API_KEY' }, defaults: { url: 'http://jellyfin:8096' } },
   seerr: { name: 'Seerr', fields: { url: 'SEERR_URL', apiKey: 'SEERR_API_KEY' }, defaults: { url: 'http://seerr:5055' } },
   qbittorrent: { name: 'qBittorrent', fields: { url: 'QBIT_URL', username: 'QBIT_USER', password: 'QBIT_PASS' }, defaults: { url: 'http://qbittorrent:8080' } },
+  // the other download client Rularr can show and control (instead of qBittorrent): its Web UI password
+  deluge: { name: 'Deluge', fields: { url: 'DELUGE_URL', password: 'DELUGE_PASS' }, defaults: { url: 'http://deluge:8112' } },
   radarr: { name: 'Radarr', fields: { url: 'RADARR_URL', apiKey: 'RADARR_API_KEY' }, defaults: { url: 'http://radarr:7878' } },
   sonarr: { name: 'Sonarr', fields: { url: 'SONARR_URL', apiKey: 'SONARR_API_KEY' }, defaults: { url: 'http://sonarr:8989' } },
   prowlarr: { name: 'Prowlarr', fields: { url: 'PROWLARR_URL', apiKey: 'PROWLARR_API_KEY' }, defaults: { url: 'http://prowlarr:9696' } },

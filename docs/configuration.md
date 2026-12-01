@@ -12,6 +12,7 @@ Order of precedence: **config.json → environment → auto-discovered (`/arr-co
 | `JELLYFIN_URL` / `JELLYFIN_API_KEY` | `http://jellyfin:8096` | The key is created automatically the first time an admin signs in |
 | `SEERR_URL` / `SEERR_API_KEY` | `http://seerr:5055` | Works with Seerr, Jellyseerr and Overseerr |
 | `QBIT_URL` / `QBIT_USER` / `QBIT_PASS` | `http://qbittorrent:8080` | Use `http://gluetun:8080` if qBittorrent runs through gluetun |
+| `DELUGE_URL` / `DELUGE_PASS` | Deluge instead of qBittorrent: its Web UI address and password (used when qBittorrent isn't set up) |
 | `RADARR_URL` / `RADARR_API_KEY` | `http://radarr:7878` | |
 | `SONARR_URL` / `SONARR_API_KEY` | `http://sonarr:8989` | |
 | `PROWLARR_URL` / `PROWLARR_API_KEY` | `http://prowlarr:9696` | |

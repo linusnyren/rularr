@@ -44,6 +44,7 @@ function applyConfig() {
     jellyfin: s.jellyfin.url, jellyfinKey: s.jellyfin.apiKey,
     seerr: s.seerr.enabled ? s.seerr.url : '', seerrKey: s.seerr.apiKey,
     qbit: s.qbittorrent.enabled ? s.qbittorrent.url : '', qbitUser: s.qbittorrent.username, qbitPass: s.qbittorrent.password,
+    deluge: s.deluge && s.deluge.enabled && !s.qbittorrent.enabled ? s.deluge.url : '', delugePass: s.deluge && s.deluge.password,
     sonarr: s.sonarr && s.sonarr.enabled !== false && s.sonarr.apiKey ? s.sonarr.url : '', sonarrKey: s.sonarr && s.sonarr.apiKey,
     haUrl: s.homeassistant.enabled ? s.homeassistant.url : '', haToken: s.homeassistant.token,
     publicUrl: (e.general.lanUrl || `http://${lanIp()}:${CFG.port}`).replace(/\/+$/, ''),
@@ -532,7 +533,77 @@ async function qbFetch(p, form) {
   throw Object.assign(new Error('qBittorrent nekade åtkomst'), { status: 502 });
 }
 
+// ---------- Deluge (instead of qBittorrent) ----------
+// Its Web UI's JSON-RPC (/json): sign in with the password, make sure the web UI is connected to the daemon, then the
+// same torrent list and actions as for qBittorrent – mapped to qBittorrent's shapes so the downloads panel is the same.
+let delugeCookie = '';
+async function delugeCall(method, params = [], retry = true) {
+  const r = await fetch(CFG.deluge.replace(/\/+$/, '') + '/json', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: delugeCookie },
+    body: JSON.stringify({ method, params, id: Date.now() }), signal: AbortSignal.timeout(15000),
+  });
+  const set = r.headers.get('set-cookie');
+  if (set) delugeCookie = set.split(';')[0];
+  const j = await r.json().catch(() => ({}));
+  if (j.error) {
+    // not signed in (code 1) → sign in once and try again
+    if (retry && (j.error.code === 1 || /not authenticated/i.test(j.error.message || ''))) { await delugeLogin(); return delugeCall(method, params, false); }
+    throw Object.assign(new Error(`Deluge: ${j.error.message || 'fel'}`), { status: 502 });
+  }
+  return j.result;
+}
+async function delugeLogin() {
+  delugeCookie = '';
+  const ok = await delugeCall('auth.login', [CFG.delugePass || 'deluge'], false);
+  if (!ok) throw Object.assign(new Error('Deluge nekade lösenordet'), { status: 502 });
+  // the web UI talks to a daemon; connect to the first one if it isn't already
+  if (!(await delugeCall('web.connected', [], false))) {
+    const hosts = await delugeCall('web.get_hosts', [], false);
+    if (hosts && hosts[0]) await delugeCall('web.connect', [hosts[0][0]], false);
+  }
+}
+const DELUGE_STATE = { Downloading: 'downloading', Seeding: 'uploading', Checking: 'checkingDL', Allocating: 'allocating', Moving: 'moving', Error: 'error' };
+async function delugeTorrents() {
+  const fields = ['name', 'state', 'progress', 'total_wanted', 'download_payload_rate', 'upload_payload_rate', 'eta', 'label',
+    'num_seeds', 'num_peers', 'ratio', 'time_added', 'completed_time', 'total_remaining', 'is_finished'];
+  const [list, stats] = await Promise.all([delugeCall('core.get_torrents_status', [{}, fields]), delugeCall('core.get_session_status', [['payload_download_rate', 'payload_upload_rate']]).catch(() => ({}))]);
+  const torrents = Object.entries(list || {}).map(([hash, t]) => {
+    const done = t.is_finished || t.progress >= 100;
+    let state = DELUGE_STATE[t.state] || 'unknown';
+    if (t.state === 'Paused') state = done ? 'pausedUP' : 'pausedDL';
+    if (t.state === 'Queued') state = done ? 'queuedUP' : 'queuedDL';
+    if (t.state === 'Downloading' && !t.download_payload_rate) state = 'stalledDL';
+    return {
+      hash, name: t.name, state, progress: (t.progress || 0) / 100, size: t.total_wanted || 0,
+      dlspeed: t.download_payload_rate || 0, upspeed: t.upload_payload_rate || 0, eta: t.eta > 0 ? t.eta : 8640000, category: t.label || '',
+      num_seeds: t.num_seeds || 0, num_leechs: t.num_peers || 0, ratio: t.ratio > 0 ? t.ratio : 0,
+      added_on: t.time_added || 0, completion_on: t.completed_time || 0, amount_left: t.total_remaining || 0,
+    };
+  }).sort((a, b) => b.added_on - a.added_on);
+  return { torrents, transfer: { dl: stats.payload_download_rate || 0, up: stats.payload_upload_rate || 0, status: 'connected' } };
+}
+async function delugeAction(action, hashes, deleteFiles) {
+  if (action === 'stop') return delugeCall('core.pause_torrent', [hashes]);
+  if (action === 'start') return delugeCall('core.resume_torrent', [hashes]);
+  if (action === 'recheck') return delugeCall('core.force_recheck', [hashes]);
+  if (action === 'delete') { for (const h of hashes) await delugeCall('core.remove_torrent', [h, !!deleteFiles]); return true; }
+  throw Object.assign(new Error('Okänd åtgärd'), { status: 400 });
+}
+
 async function qbitApi(req, res, s, sub) {
+  // Deluge instead of qBittorrent: the same two calls, the same answers
+  if (!CFG.qbit && CFG.deluge) {
+    if (req.method === 'GET' && sub === '/torrents') return send(res, 200, { ...(await delugeTorrents()), canControl: !!s.isAdmin, client: 'deluge' });
+    if (req.method === 'POST' && sub === '/action') {
+      if (!s.isAdmin) return send(res, 403, { error: 'Bara administratörer kan styra nedladdningar' });
+      const b = await readJson(req);
+      const hashes = (Array.isArray(b.hashes) ? b.hashes : [b.hashes]).filter(h => /^[a-f0-9]{40,64}$/i.test(String(h)));
+      if (!hashes.length) return send(res, 400, { error: 'Inga giltiga torrents' });
+      await delugeAction(b.action, hashes, b.deleteFiles);
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 404, { error: 'Okänd nedladdningsväg' });
+  }
   if (req.method === 'GET' && sub === '/torrents') {
     const [list, transfer] = await Promise.all([qbFetch('/torrents/info?sort=added_on&reverse=true'), qbFetch('/transfer/info')]);
     const torrents = list.map(t => ({
@@ -613,7 +684,7 @@ function publicUser(s) {
   return {
     name: s.name, userId: s.userId, isAdmin: s.isAdmin, deviceId: s.deviceId, hasSeerr: !!s.seerrUserId, streamToken: s.token,
     // which parts are enabled – the page hides what isn't there
-    features: { seerr: !!(CFG.seerr && CFG.seerrKey), downloads: !!CFG.qbit, activity: !!CFG.jellyfinKey, tvCast: true, sharing: fed.enabled() },
+    features: { seerr: !!(CFG.seerr && CFG.seerrKey), downloads: !!(CFG.qbit || CFG.deluge), downloadClient: CFG.qbit ? 'qbittorrent' : CFG.deluge ? 'deluge' : null, activity: !!CFG.jellyfinKey, tvCast: true, sharing: fed.enabled() },
     defaultQuality: CFG.defaultQuality,
   };
 }
