@@ -17,6 +17,7 @@ struct HomeView: View {
                     if !resume.isEmpty {
                         Row(title: L("Continue watching")) { ForEach(resume) { WideCard(item: $0, play: { playing = $0 }) } }
                     }
+                    UpcomingRow()
                     if model.seerr { RequestsRow() }
                     if !latest.isEmpty {
                         Row(title: L("New in the library")) { ForEach(latest) { PosterCard(item: $0) } }

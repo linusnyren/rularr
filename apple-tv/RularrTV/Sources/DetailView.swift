@@ -20,6 +20,7 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 30) {
                 header
                 if it.isSeries { seasonsView }
+                if it.isSeries, let tmdb = it.ProviderIds?["Tmdb"] { SeriesUpcoming(tmdbId: tmdb) }
                 let cast = (it.People ?? []).filter { $0.kind == "Actor" }.prefix(30)
                 if !cast.isEmpty {
                     Row(title: L("Cast")) {

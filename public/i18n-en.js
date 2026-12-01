@@ -9,6 +9,7 @@ window.I18N_EN = {
     'Kanaler': 'Networks', 'Studior': 'Studios', 'Filmgenrer': 'Film genres', 'Seriegenrer': 'Series genres',
     'Dölj': 'Hide',
     'Välj alla': 'Select all', 'Avmarkera alla': 'Deselect all',
+    'Kommande avsnitt': 'Upcoming episodes',
     'Logga in': 'Sign in', 'Logga ut': 'Sign out', 'I biblioteket': 'In the library', 'filmer': 'movies', 'serier': 'series', 'avsnitt': 'episodes',
     'Välkommen! Börja med att ange adressen till din Jellyfin-server.': 'Welcome! Start by entering the address of your Jellyfin server.',
     'Jellyfin-adress': 'Jellyfin address', 'Fortsätt': 'Continue',
@@ -185,6 +186,7 @@ window.I18N_EN = {
 
   patterns: [
     // tid och antal
+    ['I dag {0}', 'Today {0}'], ['I morgon {0}', 'Tomorrow {0}'],
     ['{0} min sedan', '{0} min ago'], ['{0} h sedan', '{0} h ago'], ['{0} d sedan', '{0} d ago'],
     ['{0} säsong', '{0} season'], ['{0} säsonger', '{0} seasons'], ['{0} titlar', '{0} titles'], ['{0} träffar', '{0} results'], ['{0} träffar hos TMDB', '{0} results on TMDB'],
     ['{0} röster', '{0} votes'], ['Från {0}', 'From {0}'], ['Hos {0}', 'At {0}'], ['Ansluten till {0}', 'Connected to {0}'], ['Du delar med {0}', 'You share with {0}'],

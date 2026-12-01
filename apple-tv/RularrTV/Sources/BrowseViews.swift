@@ -212,6 +212,7 @@ struct SeerrDetailView: View {
                     RequestStatus(request: r).frame(width: 520)
                 }
                 if type == "tv", libraryItem == nil, !requestableSeasons.isEmpty, (status ?? 0) < 5 { seasonPicker }
+                if type == "tv" { SeriesUpcoming(tmdbId: String(tmdbId), inset: 0) }
                 HStack(spacing: 24) {
                     if let it = libraryItem {
                         // it's in the library: play it right here instead of hunting for it

@@ -44,6 +44,7 @@ function applyConfig() {
     jellyfin: s.jellyfin.url, jellyfinKey: s.jellyfin.apiKey,
     seerr: s.seerr.enabled ? s.seerr.url : '', seerrKey: s.seerr.apiKey,
     qbit: s.qbittorrent.enabled ? s.qbittorrent.url : '', qbitUser: s.qbittorrent.username, qbitPass: s.qbittorrent.password,
+    sonarr: s.sonarr && s.sonarr.enabled !== false && s.sonarr.apiKey ? s.sonarr.url : '', sonarrKey: s.sonarr && s.sonarr.apiKey,
     haUrl: s.homeassistant.enabled ? s.homeassistant.url : '', haToken: s.homeassistant.token,
     publicUrl: (e.general.lanUrl || `http://${lanIp()}:${CFG.port}`).replace(/\/+$/, ''),
     publicHost: (e.general.publicHost || '').toLowerCase(),
@@ -275,6 +276,28 @@ async function jellyfinProxy(req, res, s, subpath, opts = {}) {
     return;
   }
   return pipeUpstream(req, res, url, { method: req.method, headers, body });
+}
+
+// ---------- upcoming episodes (Sonarr's calendar) ----------
+// New episodes of the series in the library over the next weeks – for "Upcoming episodes" on Home (web and Apple TV).
+let upcomingCache = { t: 0, v: null };
+async function upcoming() {
+  if (upcomingCache.v && Date.now() - upcomingCache.t < 15 * 60e3) return upcomingCache.v;
+  if (!CFG.sonarr) return [];
+  const start = new Date(Date.now() - 6 * 3600e3).toISOString(), end = new Date(Date.now() + 21 * 864e5).toISOString();
+  const r = await fetch(`${CFG.sonarr.replace(/\/+$/, '')}/api/v3/calendar?${new URLSearchParams({ start, end, includeSeries: 'true', unmonitored: 'false' })}`,
+    { headers: { 'X-Api-Key': CFG.sonarrKey }, signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw Object.assign(new Error(`Sonarr ${r.status}`), { status: 502 });
+  const v = (await r.json()).filter(e => e.seasonNumber > 0).map(e => {
+    const img = type => ((e.series && e.series.images) || []).find(i => i.coverType === type);
+    return {
+      seriesTitle: e.series && e.series.title, tvdbId: e.series && e.series.tvdbId, tmdbId: e.series && e.series.tmdbId,
+      season: e.seasonNumber, episode: e.episodeNumber, title: e.title, airDateUtc: e.airDateUtc, hasFile: !!e.hasFile,
+      poster: (img('poster') || {}).remoteUrl || null, fanart: (img('fanart') || {}).remoteUrl || null,
+    };
+  }).sort((a, b) => String(a.airDateUtc).localeCompare(String(b.airDateUtc)));
+  upcomingCache = { t: Date.now(), v };
+  return v;
 }
 
 // ---------- Seerr ----------
@@ -785,6 +808,7 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/fed/')) return await fed.handleUser(req, res, s, p.slice('/api/fed'.length));
       if (p.startsWith('/api/seerr/')) return await seerrApi(req, res, s, p.slice('/api/seerr'.length), url);
       if (p.startsWith('/api/qbit/')) return await qbitApi(req, res, s, p.slice('/api/qbit'.length));
+      if (p === '/api/upcoming' && req.method === 'GET') return send(res, 200, { episodes: await upcoming(), enabled: !!CFG.sonarr });
       if (p === '/api/activity') return await activityApi(req, res, s);
       if (p === '/api/ratings') return await ratings.handle(req, res, url, send);
       if (p.startsWith('/api/cast/')) return await castApi(req, res, s, p.slice('/api/cast'.length), url);

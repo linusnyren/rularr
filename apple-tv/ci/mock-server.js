@@ -222,7 +222,23 @@ http.createServer((req, res) => {
   });
   if (/^\/api\/seerr\/genres\/(movie|tv)$/.test(p)) return json(res, 200, [{ id: 18, name: 'Drama' }, { id: 35, name: 'Comedy' }, { id: 16, name: 'Animation' }]);
   if (p === '/api/seerr/search') return json(res, 200, { results: SEERR.filter(s => s.title.toLowerCase().includes((q.get('query') || '').toLowerCase())), totalResults: 1 });
-  if (/^\/api\/seerr\/(movie|tv)\/\d+$/.test(p)) { const s = SEERR.find(x => p.endsWith('/' + x.id)) || SEERR[0]; return json(res, 200, { ...s, runtime: 112, externalIds: { imdbId: 'tt0000009' } }); }
+  if (/^\/api\/seerr\/(movie|tv)\/\d+$/.test(p)) {
+    const s = SEERR.find(x => p.endsWith('/' + x.id)) || SEERR[0];
+    const tv = p.startsWith('/api/seerr/tv/');
+    const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    return json(res, 200, { ...s, runtime: 112, externalIds: { imdbId: 'tt0000009' },
+      ...(tv ? { nextEpisodeToAir: { seasonNumber: 2, episodeNumber: 5, name: 'Below the Ice', airDate: day(3) },
+                 seasons: [{ seasonNumber: 1, name: 'Season 1', episodeCount: 6, airDate: day(-400) }, { seasonNumber: 2, name: 'Season 2', episodeCount: 8, airDate: day(-20) },
+                           { seasonNumber: 3, name: 'Season 3', episodeCount: 8, airDate: day(160) }] } : {}) });
+  }
+  if (p === '/api/upcoming') {
+    const at = (d, h) => new Date(Date.now() + d * 864e5 + h * 3600e3).toISOString();
+    return json(res, 200, { enabled: true, episodes: [
+      { seriesTitle: 'Fjord Station', tvdbId: 1, tmdbId: 2001, season: 2, episode: 5, title: 'Below the Ice', airDateUtc: at(0, 3), hasFile: false, poster: null, fanart: null },
+      { seriesTitle: 'Copper Hills', tvdbId: 2, tmdbId: 2002, season: 1, episode: 7, title: 'Deep Shaft', airDateUtc: at(1, 2), hasFile: false, poster: null, fanart: null },
+      { seriesTitle: 'Fjord Station', tvdbId: 1, tmdbId: 2001, season: 2, episode: 6, title: 'Departures', airDateUtc: at(7, 3), hasFile: false, poster: null, fanart: null },
+    ] });
+  }
   if (/^\/api\/seerr\/person\/\d+$/.test(p)) return json(res, 200, { name: 'Alva Lindqvist', biography: 'A fictional actor from the mock server.' });
   if (/^\/api\/seerr\/person\/\d+\/combined_credits$/.test(p)) return json(res, 200, { cast: [] });
   if (p === '/api/seerr/request') return json(res, 200, { id: 1 });

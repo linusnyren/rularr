@@ -282,6 +282,7 @@ async function start() {
   loadHero();
   loadResume();
   loadLatest();
+  loadUpcoming();
   state.peersP = f.sharing ? api('/api/fed/peers').catch(() => []) : Promise.resolve([]);
   loadPeerRows();
   loadViews();
@@ -306,6 +307,33 @@ async function loadResume() {
     $('#resumeSec').hidden = !items.length;
     $('#resumeRow').innerHTML = items.map(i => libCard(i, { wide: true })).join('');
   } catch (e) { console.warn('resume', e); }
+}
+
+// Upcoming episodes of the series in the library (Sonarr's calendar through Rularr) – one card per series
+function airText(iso) {
+  if (!iso) return '';
+  const d = new Date(iso), now = new Date();
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(now)) / 864e5);
+  const time = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  if (diff === 0) return `I dag ${time}`;
+  if (diff === 1) return `I morgon ${time}`;
+  if (diff > 1 && diff < 7) return d.toLocaleDateString(LOCALE, { weekday: 'long' }) + ' ' + time;
+  return d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+async function loadUpcoming() {
+  try {
+    const d = await api('/api/upcoming');
+    const seen = new Set();
+    const eps = (d.episodes || []).filter(e => !e.tvdbId || (!seen.has(e.tvdbId) && seen.add(e.tvdbId)));
+    $('#upcomingSec').hidden = !eps.length;
+    $('#upcomingRow').innerHTML = eps.map(e => `<button class="card" ${e.tmdbId ? `data-tmdb="${e.tmdbId}" data-mt="tv"` : ''}>
+      <div class="poster"><div class="noimg">${esc(e.seriesTitle || '')}</div>${e.fanart || e.poster ? `<img loading="lazy" src="${esc(e.fanart || e.poster)}" alt="" onerror="this.remove()">` : ''}
+        <span class="badge info">${esc(airText(e.airDateUtc))}</span></div>
+      <div class="card-title">${esc(e.seriesTitle || '')}</div>
+      <div class="card-sub">${esc(`S${e.season}:E${e.episode}${e.title ? ' · ' + e.title : ''}`)}</div>
+    </button>`).join('');
+  } catch { $('#upcomingSec').hidden = true; }
 }
 
 async function loadLatest() {
