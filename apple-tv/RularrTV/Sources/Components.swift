@@ -137,6 +137,7 @@ enum Route: Hashable {
     case item(Item)
     case seerr(String, Int)
     case person(String, String?)       // name, TMDb id
+    case browse(BrowseEntry)           // a network, studio or genre to browse
 }
 
 extension View {
@@ -147,6 +148,7 @@ extension View {
             case .item(let i): DetailView(item: i)
             case .seerr(let type, let id): SeerrDetailView(type: type, tmdbId: id)
             case .person(let name, let tmdb): PersonView(name: name, tmdbId: tmdb)
+            case .browse(let e): BrowseGridView(entry: e)
             }
         }
     }

@@ -359,6 +359,14 @@ async function seerrApi(req, res, s, sub, url) {
     return send(res, 200, await seerrFetch('/search?' + seerrQuery({ query: q.get('query') || '', page: q.get('page') || 1, language: lang }), { userId: asUser }));
   }
   let m;
+  // browse by TV network, film studio or genre (TMDb ids, as in Seerr's own sliders), paged
+  if (req.method === 'GET' && (m = sub.match(/^\/browse\/(network|studio|moviegenre|tvgenre)\/(\d+)$/))) {
+    const path = { network: '/discover/tv/network/', studio: '/discover/movies/studio/', moviegenre: '/discover/movies/genre/', tvgenre: '/discover/tv/genre/' }[m[1]] + m[2];
+    return send(res, 200, await seerrFetch(path + '?' + seerrQuery({ page: Math.max(1, Number(q.get('page')) || 1), language: lang }), { userId: asUser }));
+  }
+  if (req.method === 'GET' && (m = sub.match(/^\/genres\/(movie|tv)$/))) {
+    return send(res, 200, await seerrFetch(`/genres/${m[1]}?language=${lang}`, { userId: asUser }));
+  }
   if (req.method === 'GET' && (m = sub.match(/^\/(movie|tv)\/(\d+)$/))) {
     return send(res, 200, await seerrFetch(`/${m[1]}/${m[2]}?language=${lang}`, { userId: asUser }));
   }

@@ -58,6 +58,9 @@ A checklist for submitting `apple-tv/` to App Review, and what has already been 
   not at download or indexer setup.
 - **Guideline 4.2 (minimum functionality).** Rularr needs a server. The demo server above is what makes the app
   reviewable. Keep it online until the review is done, and ideally for future updates too.
+- **Networks and studios in Discover** are shown by name only – no logos. The names are factual metadata (TMDb);
+  logos are trademarked artwork, which App Review checks under guideline 5.2.1. Keep it that way, and don't put network
+  names or logos in the App Store screenshots or description.
 - **Requests (Seerr).** Requesting a title only sends a wish to the user's own server; the app shows *Requested* and
   nothing else. Keep the wording neutral (no "download" or "torrent" in the app's UI or App Store text).
 - **TestFlight** first: upload, add yourself as an internal tester, check on a real Apple TV, then submit.

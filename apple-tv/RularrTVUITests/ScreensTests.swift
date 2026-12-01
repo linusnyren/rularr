@@ -118,6 +118,12 @@ final class ScreensTests: XCTestCase {
                 XCTAssertTrue(app.buttons["request-1"].waitForExistence(timeout: 20), "Your requests row missing")
                 focus(app.buttons["request-1"]); sleep(2)
                 shot("12b-your-requests")
+                // more to discover: a TV network's series, as a grid that pages
+                select(app.buttons["browse-Netflix"], "Netflix")
+                XCTAssertTrue(app.staticTexts["Netflix"].waitForExistence(timeout: 15), "network page didn't open")
+                sleep(3)
+                shot("12c-browse-network")
+                remote.press(.menu); sleep(2)
             }
         }
     }

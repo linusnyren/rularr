@@ -211,6 +211,11 @@ http.createServer((req, res) => {
   if (p === '/api/fed/peers') return json(res, 200, [{ id: 'anna', name: "Anna's Rularr", online: true, libraries: [{ Id: 'plib', Name: 'Movies', CollectionType: 'movies' }] }]);
   if (p === '/api/ratings') return json(res, 200, { imdb: { rating: 7.9, votes: 18342 }, rt: { critics: 91, audience: 87 } });
   if (p.startsWith('/api/seerr/discover/')) return json(res, 200, { results: SEERR, totalResults: SEERR.length });
+  if (/^\/api\/seerr\/browse\/(network|studio|moviegenre|tvgenre)\/\d+$/.test(p)) {
+    const page = Number(q.get('page') || 1);
+    return json(res, 200, { page, totalPages: 2, results: SEERR.map(s => ({ ...s, id: s.id + page * 100, title: `${s.title} ${page}`, name: `${s.title} ${page}` })) });
+  }
+  if (/^\/api\/seerr\/genres\/(movie|tv)$/.test(p)) return json(res, 200, [{ id: 18, name: 'Drama' }, { id: 35, name: 'Comedy' }, { id: 16, name: 'Animation' }]);
   if (p === '/api/seerr/search') return json(res, 200, { results: SEERR.filter(s => s.title.toLowerCase().includes((q.get('query') || '').toLowerCase())), totalResults: 1 });
   if (/^\/api\/seerr\/(movie|tv)\/\d+$/.test(p)) { const s = SEERR.find(x => p.endsWith('/' + x.id)) || SEERR[0]; return json(res, 200, { ...s, runtime: 112, externalIds: { imdbId: 'tt0000009' } }); }
   if (/^\/api\/seerr\/person\/\d+$/.test(p)) return json(res, 200, { name: 'Alva Lindqvist', biography: 'A fictional actor from the mock server.' });

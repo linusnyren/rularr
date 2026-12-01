@@ -134,13 +134,20 @@ struct SearchView: View {
 struct DiscoverView: View {
     @EnvironmentObject var model: AppModel
     @State private var lists: [(String, [SeerrResult])] = []
+    @State private var movieGenres: [BrowseEntry] = []
+    @State private var tvGenres: [BrowseEntry] = []
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     RequestsRow()
-                    ForEach(lists, id: \.0) { title, items in Row(title: L(title)) { ForEach(items) { SeerrCard(item: $0) } } }
+                    ForEach(lists.prefix(3), id: \.0) { title, items in Row(title: L(title)) { ForEach(items) { SeerrCard(item: $0) } } }
+                    BrowseChips(title: L("Series by network"), entries: Browse.networks)
+                    ForEach(lists.dropFirst(3), id: \.0) { title, items in Row(title: L(title)) { ForEach(items) { SeerrCard(item: $0) } } }
+                    BrowseChips(title: L("Films by studio"), entries: Browse.studios)
+                    if !movieGenres.isEmpty { BrowseChips(title: L("Film genres"), entries: movieGenres) }
+                    if !tvGenres.isEmpty { BrowseChips(title: L("Series genres"), entries: tvGenres) }
                 }
                 .padding(.vertical, 40)
             }
@@ -152,12 +159,20 @@ struct DiscoverView: View {
     private func load() async {
         guard let api = model.api else { return }
         var out: [(String, [SeerrResult])] = []
-        for (key, title) in [("trending", "Trending"), ("movies", "Popular movies"), ("tv", "Popular series"), ("upcoming", "Upcoming movies")] {
+        for (key, title) in [("trending", "Trending"), ("movies", "Popular movies"), ("tv", "Popular series"),
+                             ("upcoming", "Upcoming movies"), ("upcomingtv", "Upcoming series")] {
             if let p: SeerrPage = try? await api.get("/api/seerr/discover/\(key)") {
-                out.append((title, p.results.map { var r = $0; if r.mediaType == nil { r.mediaType = key == "tv" ? "tv" : "movie" }; return r }))
+                out.append((title, p.results.map { var r = $0; if r.mediaType == nil { r.mediaType = key.hasPrefix("tv") || key == "upcomingtv" ? "tv" : "movie" }; return r }))
             }
         }
         lists = out
+        struct Genre: Decodable { var id: Int; var name: String }
+        if let g: [Genre] = try? await api.get("/api/seerr/genres/movie") {
+            movieGenres = g.map { BrowseEntry(name: $0.name, path: "/api/seerr/browse/moviegenre/\($0.id)", mediaType: "movie") }
+        }
+        if let g: [Genre] = try? await api.get("/api/seerr/genres/tv") {
+            tvGenres = g.map { BrowseEntry(name: $0.name, path: "/api/seerr/browse/tvgenre/\($0.id)", mediaType: "tv") }
+        }
     }
 }
 

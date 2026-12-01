@@ -10,6 +10,8 @@
   - **Every format plays**: the device profile (`DeviceProfile.json`) sends H.264/HEVC/HDR untouched (MKV is only
     repacked), converts AV1, VP9, MPEG-2, MPEG-4, 10-bit H.264 and 12-bit HEVC, and turns TrueHD/DTS/Opus/PCM into
     Apple Lossless. Checked in CI against a real Jellyfin with test files in ~25 formats, for Apple TV 4K and HD
+  - **More to discover**: upcoming series, series by TV network, films by studio and by genre (names only, no
+    logos), each a poster grid that loads more as you scroll; **Your requests** with download progress
   - **Audio and Subtitles menus** in the player with every track in the file; image subtitles (PGS) are burned in
     when picked
   - Stays signed in (Keychain), says so when the server can't be reached instead of signing out, pages through
