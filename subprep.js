@@ -51,8 +51,13 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
     status.current = t.name;
     const t0 = Date.now();
     try {
-      const r = await fetch(`${CFG.jellyfin}/Videos/${t.id}/${t.msid}/Subtitles/${t.index}/0/Stream.vtt`, { headers: auth(), signal: AbortSignal.timeout(30 * 60e3) });
-      await r.arrayBuffer();
+      // plain http, no time limit: fetch gives up after 5 min, which can cancel Jellyfin's extraction of a big file
+      const r = await new Promise((resolve, reject) => {
+        const req = require('node:http').get(`${CFG.jellyfin}/Videos/${t.id}/${t.msid}/Subtitles/${t.index}/0/Stream.vtt`, { headers: auth() }, res => {
+          res.resume(); res.on('end', () => resolve({ ok: res.statusCode < 400 })); res.on('error', reject);
+        });
+        req.on('error', reject);
+      });
       state[t.id] = { key: t.key, ok: r.ok, at: Date.now(), s: Math.round((Date.now() - t0) / 1000) };
       if (r.ok && Date.now() - t0 > 5000) log(`subtitles prepared: ${t.name} (${Math.round((Date.now() - t0) / 1000)} s)`);
     } catch (e) {
@@ -95,7 +100,8 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
 
   // when someone opens or plays a title: prepare it right away (if needed)
   async function prioritize(itemId) {
-    if (!CFG.jellyfinKey || !itemId || state[itemId]?.ok) return;
+    // not just "done before": a re-downloaded file keeps its Jellyfin id, and needs() compares date + size
+    if (!CFG.jellyfinKey || !itemId) return;
     try {
       const users = await jf('/Users');
       const item = await jf(`/Items/${itemId}?userId=${users[0].Id}&Fields=MediaStreams,MediaSources,DateModified`);

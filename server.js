@@ -225,6 +225,21 @@ function logStream(req, s, subpath, status, ms, bytes) {
   playlog(`[stream] ${s ? s.name : '?'} ${ua} ${req.method} ${p} ${req.headers.range ? '(' + req.headers.range + ') ' : ''}→ ${status} ${bytes != null ? Math.round(bytes / 1024) + 'kB ' : ''}${ms}ms`);
 }
 
+// GET without fetch's 5-minute header timeout: Jellyfin answers a first subtitle request only after reading the whole
+// video file, and an aborted request can cancel that extraction – so it must be allowed to take as long as it takes.
+function longGet(url, headers) {
+  const http = url.startsWith('https:') ? require('node:https') : require('node:http');
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { headers }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+  });
+}
+
 async function jellyfinProxy(req, res, s, subpath, opts = {}) {
   const t0 = Date.now();
   const pi = subpath.match(/^\/Items\/([0-9a-f]{32})(\/PlaybackInfo)?\?/i);
@@ -242,8 +257,20 @@ async function jellyfinProxy(req, res, s, subpath, opts = {}) {
   // HLS subtitles: Jellyfin tags the WebVTT segments with MPEGTS:900000 (10 s, meant for its old TS format),
   // but the fMP4 video starts at 0 (-copyts -start_at_zero). Safari follows the tag → the text came 10 s late.
   if (req.method === 'GET' && /\/subtitles\/\d+\/stream\.vtt$/i.test(subpath.split('?')[0])) {
-    const r = await fetch(url, { headers: { Authorization: jfAuthHeader(s), 'Accept-Encoding': 'identity' } });
-    const body = hls.fixVttTimestamps(await r.text());
+    // The first request for an embedded subtitle makes Jellyfin read the whole video file (minutes for a big MKV),
+    // and AVPlayer won't start the film until the subtitle segment arrives – it just spins (and gives up on a request
+    // after ~13 s and asks again). So: wait at most 6 s,
+    // then answer an empty segment and let the film play; the request to Jellyfin is NOT aborted (that could cancel
+    // the extraction), so it finishes in the background and later segments get the real text.
+    const pending = longGet(url, { Authorization: jfAuthHeader(s), 'Accept-Encoding': 'identity' });
+    pending.catch(e => playlog(`[stream] subtitle extraction failed: ${e.message}`));
+    const r = await Promise.race([pending, new Promise(ok => setTimeout(() => ok(null), 6000))]).catch(() => null);
+    if (!r) {
+      logStream(req, s, subpath + ' (not extracted yet – empty segment, playback goes on)', 200, Date.now() - t0, 0);
+      // a valid, empty segment – with the same timestamp mapping as the real ones (Apple's HLS needs it)
+      return send(res, 200, 'WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n', { 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'no-store' });
+    }
+    const body = hls.fixVttTimestamps(r.text);
     logStream(req, s, subpath, r.status, Date.now() - t0, body.length);
     return send(res, r.status, body, { 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'no-cache' });
   }
