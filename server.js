@@ -152,6 +152,37 @@ async function pipeUpstream(req, res, url, init) {
   Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
 }
 
+// ---------- HLS segments: survive impatient players ----------
+// Starting a stream deep into a big file (4K remux, audio converted) can take Jellyfin longer than an Apple TV waits
+// for the first segment: AVPlayer gives up after ~3 s and asks again, five times, then fails ("Cannot open"). Aborting
+// our upstream request with each attempt made Jellyfin start over every time. Instead the fetch carries on, and a new
+// request for the same segment joins it (or gets it from a short cache).
+const segFlights = new Map();            // url → { promise, done, t }
+const SEG_RE = /\/hls1\/[^/]+\/-?\d+\.(mp4|m4s|ts)$/i;
+function fetchSegmentShared(url, headers) {
+  const now = Date.now();
+  for (const [k, v] of segFlights) if (v.done && now - v.t > 30e3) segFlights.delete(k);
+  let f = segFlights.get(url);
+  if (!f) {
+    f = { done: false, t: now };
+    f.promise = (async () => {
+      const r = await fetch(url, { headers, signal: AbortSignal.timeout(120e3) });
+      const buf = Buffer.from(await r.arrayBuffer());
+      const h = {};
+      for (const n of PASS_HEADERS) { const v = r.headers.get(n); if (v) h[n] = v; }
+      h['content-length'] = String(buf.length);
+      return { status: r.status, headers: h, buf };
+    })();
+    f.promise.then(() => {}, () => {}).finally(() => {
+      f.done = true; f.t = Date.now();
+      // keep only small ones around (a 4K segment can be tens of MB): drop big ones once delivered
+      setTimeout(() => { if (segFlights.get(url) === f) segFlights.delete(url); }, 30e3);
+    });
+    segFlights.set(url, f);
+  }
+  return f.promise;
+}
+
 // ---------- Jellyfin proxy (/jf/*) — uses the user's own token ----------
 const DLNA_FEATURES = {
   seek: 'DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000',
@@ -234,6 +265,15 @@ async function jellyfinProxy(req, res, s, subpath, opts = {}) {
   let done = false;
   res.on('finish', () => { done = true; logStream(req, s, subpath, res.statusCode, Date.now() - t0, Number(res.getHeader('content-length')) || null); });
   res.on('close', () => { if (!done) logStream(req, s, subpath, 'ABORTED', Date.now() - t0, null); });
+  if (req.method === 'GET' && !req.headers.range && SEG_RE.test(subpath.split('?')[0])) {
+    try {
+      const seg = await fetchSegmentShared(url, headers);
+      if (!res.writableEnded && !res.destroyed) { res.writeHead(seg.status, seg.headers); res.end(seg.buf); }
+    } catch (e) {
+      if (!res.headersSent && !res.destroyed) send(res, 502, { error: 'Jellyfin svarar inte', detail: e.message });
+    }
+    return;
+  }
   return pipeUpstream(req, res, url, { method: req.method, headers, body });
 }
 

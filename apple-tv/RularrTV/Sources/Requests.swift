@@ -130,6 +130,7 @@ struct RequestCard: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
         NavigationLink(value: route) {
             ZStack(alignment: .bottom) {
                 if request.posterPath == nil {
@@ -147,8 +148,8 @@ struct RequestCard: View {
         .buttonStyle(.card)
         .accessibilityLabel("\(request.displayTitle), \(request.statusText)")
         .accessibilityIdentifier("request-\(request.id)")
-        .overlay(alignment: .bottom) { Text(request.displayTitle).font(.caption).lineLimit(1).frame(width: width).offset(y: 40) }
-        .padding(.bottom, 44)
+        CardTitle(text: request.displayTitle, width: width)
+        }
     }
 }
 

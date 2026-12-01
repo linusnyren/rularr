@@ -34,6 +34,9 @@ final class Playback: ObservableObject {
 
     init(api: API, me: Me) {
         self.api = api; self.me = me
+        // The app picks audio and subtitles itself (the user's Jellyfin settings). Left on, tvOS re-applies its own
+        // criteria once the item is ready and switches our subtitle off again (seen on tvOS 27).
+        player.appliesMediaSelectionCriteriaAutomatically = false
         if Self.probing {
             // independent of playback progress, so a stall or an early failure is visible too
             probeTask = Task { @MainActor [weak self] in
@@ -195,8 +198,8 @@ final class Playback: ObservableObject {
         let sel = legibleGroup.flatMap { it.currentMediaSelection.selectedMediaOption(in: $0)?.displayName } ?? "none"
         let subs = "sel=\(sel.replacingOccurrences(of: "|", with: "/"))|opts=\(legibleGroup?.options.count ?? -1)"
         probe = "\(status)|\(subs)|t=\(String(format: "%.1f", player.currentTime().seconds))|video=\(Int(size.width))x\(Int(size.height))" +
-                "|audio=\(audio ? "yes" : "no")|cues=\(legible.count)|hevc=\(hevc)|stage=\(stage)|ctl=\(control)\(waiting.isEmpty ? "" : ":" + waiting)" +
-                "|buf=\(String(format: "%.1f", buffered))|text=\(legible.last)|err=\(err)"
+                "|audio=\(audio ? "yes" : "no")|cues=\(legible.count)|hevc=\(hevc)|hdr=\(Hardware.current.hdr ? "yes" : "no")|stage=\(stage)|ctl=\(control)\(waiting.isEmpty ? "" : ":" + waiting)" +
+                "|buf=\(String(format: "%.1f", buffered))|text=\(legible.last)|cuelog=\(legible.log.joined(separator: ";").replacingOccurrences(of: "\n", with: " "))|err=\(err)"
     }
 
     private var ticks: Int64 { Int64(max(0, player.currentTime().seconds) * 10_000_000) }
@@ -378,6 +381,9 @@ struct PlayerController: UIViewControllerRepresentable {
 /// What this Apple TV can decode in hardware – decides what Rularr may send untouched
 struct Hardware {
     let hevc: Bool
+    /// The box *and* the connected TV can show HDR. If not, AVPlayer refuses an HDR-only stream ("Cannot open"),
+    /// so we ask Jellyfin for SDR (it tone-maps). Apple TV 4K on an SDR TV, and the simulator, are like that.
+    var hdr: Bool { AVPlayer.eligibleForHDRPlayback }
     let maxWidth: Int
     let maxBitrate: Int
 
@@ -401,6 +407,15 @@ enum DeviceProfile {
         // UI tests can pin the variant (-rularr.profile 4k): e.g. remux only, so a real server isn't asked to transcode
         let pinned = UserDefaults.standard.string(forKey: "rularr.profile")
         var p = (all[pinned ?? (Hardware.current.hevc ? "4k" : "hd")] as? [String: Any]) ?? [:]
+        if !Hardware.current.hdr, var codecs = p["CodecProfiles"] as? [[String: Any]] {
+            // no HDR on this screen: only SDR video may pass untouched
+            for i in codecs.indices {
+                guard var conds = codecs[i]["Conditions"] as? [[String: Any]] else { continue }
+                for j in conds.indices where conds[j]["Property"] as? String == "VideoRangeType" { conds[j]["Value"] = "SDR" }
+                codecs[i]["Conditions"] = conds
+            }
+            p["CodecProfiles"] = codecs
+        }
         if burnImageSubtitles, let subs = p["SubtitleProfiles"] as? [[String: Any]] {
             // the user picked a PGS/DVD subtitle: burn it into the picture (the Apple TV can't draw image subtitles)
             p["SubtitleProfiles"] = subs.map { s -> [String: Any] in
@@ -417,10 +432,18 @@ enum DeviceProfile {
 final class LegibleCounter: NSObject, AVPlayerItemLegibleOutputPushDelegate {
     private(set) var count = 0
     private(set) var last = ""
-    func reset() { count = 0; last = "" }
+    /// "itemTime@text" for the last few cues – to measure subtitle sync against the subtitle file
+    private(set) var log: [String] = []
+    func reset() { count = 0; last = ""; log = [] }
     func legibleOutput(_ output: AVPlayerItemLegibleOutput, didOutputAttributedStrings strings: [NSAttributedString],
                        nativeSampleBuffers nativeSamples: [Any], forItemTime itemTime: CMTime) {
         let s = strings.map(\.string).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !s.isEmpty { count += 1; last = s.replacingOccurrences(of: "|", with: "/") }
+        if !s.isEmpty {
+            count += 1; last = s.replacingOccurrences(of: "|", with: "/")
+            if last != log.last?.split(separator: "@", maxSplits: 1).last.map(String.init) {
+                log.append(String(format: "%.2f@", itemTime.seconds) + last.prefix(40).replacingOccurrences(of: ";", with: ","))
+                if log.count > 6 { log.removeFirst() }
+            }
+        }
     }
 }

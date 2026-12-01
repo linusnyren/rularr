@@ -171,6 +171,8 @@ struct SeerrDetailView: View {
     @State private var message = ""
     @State private var ratings: Ratings?
     @State private var myRequest: MediaRequest?
+    @State private var libraryItem: Item?
+    @State private var playing: Item?
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -186,7 +188,12 @@ struct SeerrDetailView: View {
                     RequestStatus(request: r).frame(width: 520)
                 }
                 HStack(spacing: 24) {
-                    if let s = status, s >= 5 {
+                    if let it = libraryItem {
+                        // it's in the library: play it right here instead of hunting for it
+                        Button { playing = it } label: { Label(it.resumeTicks > 0 ? L("Resume") : L("Play"), systemImage: "play.fill") }
+                            .accessibilityIdentifier("seerr-play")
+                        NavigationLink(value: Route.item(it)) { Label(L("More info"), systemImage: "info.circle") }
+                    } else if let s = status, s >= 5 {
                         Label(L("In the library"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else if let s = status, s >= 2 {
                         Label(L("Requested"), systemImage: "clock").foregroundStyle(Theme.accent)
@@ -200,6 +207,18 @@ struct SeerrDetailView: View {
         }
         .task { await load() }
         .task { await followRequest() }
+        .fullScreenCover(item: $playing) { PlayerScreen(item: $0) }
+    }
+
+    /// The title in our own Jellyfin: by TMDb id (doesn't depend on Seerr being up to date), else Seerr's Jellyfin id
+    private func findInLibrary(jellyfinId: String?) async {
+        guard let api = model.api, let me = model.me else { return }
+        let q = ["userId": me.userId, "Recursive": "true", "IncludeItemTypes": type == "tv" ? "Series" : "Movie",
+                 "AnyProviderIdEquals": "Tmdb.\(tmdbId)", "Fields": "ProviderIds,MediaStreams", "Limit": "5"]
+        if let hit = (try? await api.items(q, peer: nil))?.first(where: { $0.ProviderIds?["Tmdb"] == String(tmdbId) }) {
+            libraryItem = hit; return
+        }
+        if let id = jellyfinId, let it = try? await api.item(id, userId: me.userId, peer: nil) { libraryItem = it }
     }
 
     /// my request for this title, refreshed while the page is open
@@ -227,6 +246,7 @@ struct SeerrDetailView: View {
               let j = try? JSONSerialization.jsonObject(with: res.0) as? [String: Any] else { return }
         d = j
         status = (j["mediaInfo"] as? [String: Any])?["status"] as? Int
+        await findInLibrary(jellyfinId: (j["mediaInfo"] as? [String: Any])?["jellyfinMediaId"] as? String)
         let imdb = ((j["externalIds"] as? [String: Any])?["imdbId"] as? String) ?? (j["imdbId"] as? String) ?? ""
         ratings = try? await api.get("/api/ratings?" + api.qs(["imdb": imdb, "tmdb": String(tmdbId), "type": type]))
     }

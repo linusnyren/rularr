@@ -22,6 +22,7 @@ struct PosterCard: View {
     var width: CGFloat = 220
 
     var body: some View {
+        VStack(spacing: 0) {
         NavigationLink(value: Route.item(item)) {
             ZStack(alignment: .bottomLeading) {
                 RemoteImage(url: model.api?.poster(item))
@@ -37,10 +38,8 @@ struct PosterCard: View {
         .buttonStyle(.card)
         .accessibilityLabel(item.displayTitle)
         .accessibilityIdentifier("poster-\(item.Id)")
-        .overlay(alignment: .bottom) {
-            Text(item.displayTitle).font(.caption).lineLimit(1).frame(width: width).offset(y: 40)
+        CardTitle(text: item.displayTitle, width: width)
         }
-        .padding(.bottom, 44)
     }
 }
 
@@ -107,6 +106,7 @@ struct SeerrCard: View {
     var width: CGFloat = 220
 
     var body: some View {
+        VStack(spacing: 0) {
         NavigationLink(value: Route.seerr(item.mediaType ?? "movie", item.id)) {
             ZStack(alignment: .topLeading) {
                 if item.posterPath == nil {
@@ -127,8 +127,8 @@ struct SeerrCard: View {
         .buttonStyle(.card)
         .accessibilityLabel(item.displayTitle)
         .accessibilityIdentifier("seerr-\(item.id)")
-        .overlay(alignment: .bottom) { Text(item.displayTitle).font(.caption).lineLimit(1).frame(width: width).offset(y: 40) }
-        .padding(.bottom, 44)
+        CardTitle(text: item.displayTitle, width: width)
+        }
     }
 }
 
@@ -174,5 +174,15 @@ struct Chip: View {
         }
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The title under a poster: far enough below that the focused (lifted, scaled) card never covers it
+struct CardTitle: View {
+    let text: String
+    let width: CGFloat
+    var body: some View {
+        Text(text).font(.caption).lineLimit(1).frame(width: width)
+            .padding(.top, width * 0.12 + 14)     // the card grows ~10 % when focused, plus its shadow
     }
 }

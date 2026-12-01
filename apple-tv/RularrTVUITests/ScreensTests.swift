@@ -175,7 +175,14 @@ final class ScreensTests: XCTestCase {
                             if round == 1 { shot("c-\(variant)-" + label.replacingOccurrences(of: ".", with: "-").replacingOccurrences(of: " ", with: "_")) }
                             shown = true
                         }
-                        if p.playing, p.t >= 3.0, p.hasVideo, p.audio, !wantSub || p.cues > 0 { ok = true; break }
+                        if p.playing, p.t >= 3.0, p.hasVideo, p.audio, !wantSub || p.cues > 0 {
+                            // subtitle sync: every test file's first cue starts at 0.5 s – it must show within 0.5 s
+                            if wantSub, let first = p.firstCueTime, abs(first - 0.5) > 0.5 {
+                                last += " | OUT OF SYNC: first cue at \(first) s, should be 0.5 s"
+                                break
+                            }
+                            ok = true; break
+                        }
                         // HEVC on a simulator without an HEVC decoder: no point waiting
                         if hevcCopy, p.fields["hevc"] == "no", Date() > deadline.addingTimeInterval(-35) { break }
                         usleep(700_000)
@@ -197,6 +204,34 @@ final class ScreensTests: XCTestCase {
     }
 }
 
+
+extension ScreensTests {
+    /// Search, open a result, go back – and search for something else (it used to get stuck on the title page)
+    func testSearchAgain() {
+        launch(language: "en")
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "not signed in")
+        select(tab("Search"), "Search tab")
+        sleep(2)
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
+        field.typeText("Fjord")
+        sleep(3)
+        shot("17-search-results")
+        select(app.buttons["poster-s1"], "a search result")
+        XCTAssertTrue(app.buttons["detail-play"].waitForExistence(timeout: 15), "title page didn't open")
+        shot("18-search-title")
+        remote.press(.menu); sleep(2)
+        shot("19-search-back")
+        // a new search: the field must be reachable again
+        for _ in 0..<6 where !field.hasFocus { remote.press(.up); usleep(500_000) }
+        if !field.hasFocus { remote.press(.menu); sleep(1); shot("19b-search-after-menu") }
+        XCTAssertTrue(field.exists, "search field gone after going back")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "Glass")
+        sleep(3)
+        shot("20-search-again")
+        XCTAssertTrue(app.buttons["poster-m3"].waitForExistence(timeout: 10), "couldn't search again after going back")
+    }
+}
 
 extension ScreensTests {
     /// Sign in, restart the app: it must still be signed in (the mock sets the same cookie as the real Rularr –
@@ -227,8 +262,9 @@ extension ScreensTests {
     func testLive() throws {
         let env = ProcessInfo.processInfo.environment
         guard let live = env["LIVE_URL"], !live.isEmpty else { throw XCTSkip("LIVE_URL not set") }
-        let base = ["-rularr.server", live, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        var base = ["-rularr.server", live, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                     "-rularr.noReporting", "YES", "-rularr.profile", env["LIVE_PROFILE"] ?? "4k"]
+        if let title = env["LIVE_TITLE"], !title.isEmpty { base += ["-rularr.liveTitle", title] }
 
         // 1. signed in? otherwise show the code and wait for the phone
         app.launchArguments = base
@@ -321,4 +357,6 @@ private struct Probe {
     var cues: Int { Int(fields["cues"] ?? "") ?? 0 }
     var audio: Bool { fields["audio"] == "yes" }
     var hasVideo: Bool { !(fields["video"] ?? "0x0").hasPrefix("0x") }
+    /// when the first subtitle cue appeared (item time), from the app's cue log "0.52@text;…"
+    var firstCueTime: Double? { (fields["cuelog"] ?? "").split(separator: ";").first.flatMap { Double($0.split(separator: "@").first ?? "") } }
 }

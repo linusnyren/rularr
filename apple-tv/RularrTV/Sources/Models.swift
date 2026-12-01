@@ -83,6 +83,7 @@ struct Item: Codable, Hashable, Identifiable {
     var MediaSources: [MediaSource]?
     var RemoteTrailers: [Trailer]?
     var CollectionType: String?
+    var OriginalTitle: String?
     /// Set when the item comes from a friend's Rularr (library sharing) – not part of Jellyfin's JSON.
     var peer: String?
 
@@ -101,7 +102,7 @@ struct Item: Codable, Hashable, Identifiable {
         case Id, Name, kind = "Type", SeriesId, SeriesName, SeasonId, ParentIndexNumber, IndexNumber, ProductionYear, Overview,
              OfficialRating, CommunityRating, RunTimeTicks, Status, ChildCount, Genres, Taglines, Studios, People,
              ProviderIds, ImageTags, BackdropImageTags, ParentBackdropItemId, ParentBackdropImageTags,
-             SeriesPrimaryImageTag, UserData, MediaStreams, MediaSources, RemoteTrailers, CollectionType
+             SeriesPrimaryImageTag, UserData, MediaStreams, MediaSources, RemoteTrailers, CollectionType, OriginalTitle
     }
 }
 
