@@ -31,4 +31,15 @@ zone. API keys are read from the services' own config files, as Rularr already d
 **Already running it yourself?** Rularr sees an app with the same name that it didn't create and never touches it:
 it can still **wire it up** (e.g. FlareSolverr into Prowlarr) and **show it in the menu**.
 
+The download client is set up exactly as Radarr/Sonarr already reach it – e.g. qBittorrent behind a VPN container
+is at the host's address, not at `qbittorrent` – with the password Rularr knows. For Deluge, its Label plugin is
+switched on (the *arrs sort downloads by label). If one wiring step fails the others still run, and the install log
+ends with what's left to do by hand.
+
 Uninstalling removes the container; its settings stay in the config folder.
+
+## Testing
+
+`tests/plugins/sandbox.sh` runs every plugin and combination (qBittorrent or Deluge, an existing container, updates,
+changed settings, outside keys, uninstall) against a throwaway stack on its own Docker network – a running stack on
+the same machine is not touched – and cleans up after itself.

@@ -30,7 +30,7 @@ const CATALOG = {
     website: 'https://unpackerr.zip', data: true, noConfig: true,
   },
   recyclarr: {
-    name: 'Recyclarr', category: 'Kvalitet', icon: '♻', image: 'ghcr.io/recyclarr/recyclarr:latest', port: null,
+    name: 'Recyclarr', category: 'Kvalitet', icon: '♻', image: 'ghcr.io/recyclarr/recyclarr:7', port: null,
     desc: 'Håller Radarrs och Sonarrs kvalitetsdefinitioner i synk med TRaSH Guides – varje natt.',
     website: 'https://recyclarr.dev', configPath: '/config',
   },
@@ -42,7 +42,9 @@ const CATALOG = {
   },
 };
 
-module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-config', jfApi, svcUrl = () => '', log = console.log }) {
+// prefix/contextOverride: for tests in a separate sandbox stack (container names rt-…, the usual names as aliases)
+module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-config', jfApi, svcUrl = () => '', log = console.log, prefix = '', contextOverride = null }) {
+  const cname = id => prefix + id;
   const FILE = path.join(dataDir, 'plugins.json');
   let st = { installed: {} };
   try { st = { installed: {}, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { /* first start */ }
@@ -75,6 +77,7 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
   // ---------------- how the existing stack is laid out ----------------
   let ctxCache = null;
   async function context() {
+    if (contextOverride) return contextOverride;
     if (ctxCache && Date.now() - ctxCache.t < 60e3) return ctxCache.v;
     const list = await docker('GET', '/containers/json?all=1');
     const find = names => list.find(c => c.Names.some(n => names.includes(n.replace(/^\//, ''))));
@@ -101,7 +104,7 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
   // ---------------- status ----------------
   async function status(id) {
     try {
-      const info = await docker('GET', `/containers/${id}/json`);
+      const info = await docker('GET', `/containers/${cname(id)}/json`);
       return { exists: true, running: !!info.State.Running, state: info.State.Status, image: info.Config.Image, started: info.State.StartedAt, managed: (info.Config.Labels || {})['rularr.plugin'] === id };
     } catch (e) { return { exists: false, running: false, state: e.status === 404 ? 'inte installerad' : e.message }; }
   }
@@ -134,7 +137,9 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
     return {
       Image: p.image, Env: Object.entries(env).map(([k, v]) => `${k}=${v}`), Labels: { 'rularr.plugin': id }, ...(p.cmd ? { Cmd: p.cmd } : {}),
       ExposedPorts: p.port ? { [`${p.port}/tcp`]: {} } : {},
-      HostConfig: { Binds: binds, PortBindings: ports, RestartPolicy: { Name: 'unless-stopped' }, NetworkMode: ctx.network },
+      HostConfig: { Binds: binds, PortBindings: prefix ? {} : ports, RestartPolicy: { Name: 'unless-stopped' }, NetworkMode: ctx.network },
+      // reachable by its usual name in the stack's network (Prowlarr → http://lidarr:8686 …)
+      NetworkingConfig: { EndpointsConfig: { [ctx.network]: { Aliases: [id] } } },
     };
   }
 
@@ -146,11 +151,11 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
     if (old.exists) {
       if (!old.managed) throw new Error(`det finns redan en container som heter ${id} (inte från Rularr) – ta bort eller döp om den först`);
       say('Ersätter den gamla containern …');
-      await docker('DELETE', `/containers/${id}?force=1`);
+      await docker('DELETE', `/containers/${cname(id)}?force=1`);
     }
     say('Skapar och startar …');
-    await docker('POST', `/containers/create?name=${id}`, await containerSpec(id, ctx, settings));
-    await docker('POST', `/containers/${id}/start`, undefined, { raw: true });
+    await docker('POST', `/containers/create?name=${cname(id)}`, await containerSpec(id, ctx, settings));
+    await docker('POST', `/containers/${cname(id)}/start`, undefined, { raw: true });
   }
 
   // files a plugin needs before its first start (written through a helper container – the folders belong to PUID)
@@ -177,7 +182,7 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
     await docker('DELETE', `/containers/${c.Id}?force=1`).catch(() => {});
   }
   async function execIn(id, cmd) {
-    const e = await docker('POST', `/containers/${id}/exec`, { Cmd: cmd, AttachStdout: false, AttachStderr: false });
+    const e = await docker('POST', `/containers/${cname(id)}/exec`, { Cmd: cmd, AttachStdout: false, AttachStderr: false });
     await docker('POST', `/exec/${e.Id}/start`, { Detach: true }, { raw: true });
   }
 
@@ -220,6 +225,8 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
     for (const id of ['sonarr', 'radarr', 'lidarr']) {
       const k = keyOf(id);
       if (!k) continue;
+      // a config left behind by an uninstalled Lidarr must not make Unpackerr knock on a missing door
+      if (id === 'lidarr' && !(await status('lidarr')).running) continue;
       env[`UN_${id.toUpperCase()}_0_URL`] = arrUrl(id);
       env[`UN_${id.toUpperCase()}_0_API_KEY`] = k;
       env[`UN_${id.toUpperCase()}_0_PATHS_0`] = '/data/torrents';
@@ -228,85 +235,130 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
     if (!n) throw new Error('hittar inga nycklar till Radarr/Sonarr');
     return env;
   }
+  // a freshly started container needs a moment before others can connect to it
+  async function retryConnect(fn, ms = 90000) {
+    const end = Date.now() + ms;
+    for (;;) {
+      try { return await fn(); } catch (e) {
+        if (Date.now() > end || !/connect|refused|timed? ?out|unavailable|ECONN/i.test(e.message)) throw e;
+        await sleep(3000);
+      }
+    }
+  }
+  const short = m => String(m).replace(/\s+/g, ' ').replace(/.*"errorMessage":\s*"([^"]+)".*/, '$1').slice(0, 200);
 
   // ---------------- wiring per plugin ----------------
-  async function wire(id, ctx, settings, say) {
+  async function wire(id, ctx, settings, say, step) {
     if (id === 'lidarr') {
       await waitKey('lidarr', say);
       await waitUp('lidarr', '/api/v1', say);
       const folder = settings.musicFolder || '/data/media/music';
-      await execIn('lidarr', ['sh', '-c', `mkdir -p '${folder}' && chown ${ctx.puid}:${ctx.pgid} '${folder}'`]).catch(() => {});
-      await sleep(1500);
-      const roots = await arr('lidarr', '/api/v1', 'GET', '/rootfolder');
-      if (!roots.some(r => r.path === folder)) {
-        say(`Musikmapp ${folder}`);
+      await step(`Musikmapp ${folder}`, async () => {
+        await execIn('lidarr', ['sh', '-c', `mkdir -p '${folder}' && chown ${ctx.puid}:${ctx.pgid} '${folder}'`]).catch(() => {});
+        await sleep(1500);
+        const roots = await arr('lidarr', '/api/v1', 'GET', '/rootfolder');
+        if (roots.some(r => r.path === folder)) return;
         const qp = (await arr('lidarr', '/api/v1', 'GET', '/qualityprofile'))[0];
         const mp = (await arr('lidarr', '/api/v1', 'GET', '/metadataprofile'))[0];
         await arr('lidarr', '/api/v1', 'POST', '/rootfolder', { name: 'Musik', path: folder, defaultQualityProfileId: qp && qp.id, defaultMetadataProfileId: mp && mp.id, defaultMonitorOption: 'all', defaultNewItemMonitorOption: 'all' });
-      }
-      await addDownloadClient('lidarr', '/api/v1', 'musicCategory', say);
-      await addToProwlarr('lidarr', 'Lidarr', say);
-      await jellyfinLibrary('Musik', 'music', folder.replace(/^\/data\/media/, '/media'), say);
+      });
+      await step('Nedladdningsklient', () => addDownloadClient('lidarr', '/api/v1', 'musicCategory', say));
+      await step('Prowlarr synkar indexerare till Lidarr', () => addToProwlarr('lidarr', 'Lidarr', say));
+      await step('Musikbibliotek i Jellyfin', () => jellyfinLibrary('Musik', 'music', folder.replace(/^\/data\/media/, '/media'), say));
     }
     if (id === 'flaresolverr') {
       if (!keyOf('prowlarr')) { say('Prowlarr saknas – lägg in FlareSolverr som proxy själv'); return; }
-      const proxies = await arr('prowlarr', '/api/v1', 'GET', '/indexerProxy');
-      if (!proxies.some(p => p.implementation === 'FlareSolverr')) {
-        say('Prowlarr: FlareSolverr som proxy för indexerare med taggen "flaresolverr"');
+      await step('Prowlarr: FlareSolverr som proxy (taggen "flaresolverr")', async () => {
+        const proxies = await arr('prowlarr', '/api/v1', 'GET', '/indexerProxy');
+        if (proxies.some(p => p.implementation === 'FlareSolverr')) return;
         const tags = await arr('prowlarr', '/api/v1', 'GET', '/tag');
         const tag = tags.find(t => t.label === 'flaresolverr') || await arr('prowlarr', '/api/v1', 'POST', '/tag', { label: 'flaresolverr' });
         const schema = (await arr('prowlarr', '/api/v1', 'GET', '/indexerProxy/schema')).find(s => s.implementation === 'FlareSolverr');
         schema.fields.forEach(f => { if (f.name === 'host') f.value = 'http://flaresolverr:8191/'; if (f.name === 'requestTimeout') f.value = 60; });
-        await arr('prowlarr', '/api/v1', 'POST', '/indexerProxy?forceSave=true', { ...schema, name: 'FlareSolverr', tags: [tag.id] });
-      }
+        await retryConnect(() => arr('prowlarr', '/api/v1', 'POST', '/indexerProxy?forceSave=true', { ...schema, name: 'FlareSolverr', tags: [tag.id] }));
+      });
     }
   }
+
+  // Deluge: Radarr/Sonarr/Lidarr sort downloads by label, which needs Deluge's Label plugin
+  async function delugeLabelPlugin() {
+    const J = CFG.deluge.replace(/\/+$/, '') + '/json';
+    let cookie = '';
+    const rpc = async (method, params = []) => {
+      const r = await fetch(J, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ method, params, id: 1 }), signal: AbortSignal.timeout(15000) });
+      const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0];
+      const j = await r.json(); if (j.error) throw new Error(`Deluge ${method}: ${j.error.message}`); return j.result;
+    };
+    if (!(await rpc('auth.login', [CFG.delugePass || 'deluge']))) throw new Error('Deluge nekade lösenordet');
+    for (let i = 0; i < 10 && !(await rpc('web.connected')); i++) {
+      const hosts = await rpc('web.get_hosts');
+      if (hosts && hosts[0]) await rpc('web.connect', [hosts[0][0]]).catch(() => {});
+      await sleep(1000);
+    }
+    await rpc('core.enable_plugin', ['Label']);
+  }
+  // The download client exactly as Radarr/Sonarr already reach it (qBittorrent behind a VPN container is not at
+  // "qbittorrent"), with the password Rularr knows (the *arrs only show it masked). Rularr's own settings otherwise.
   async function addDownloadClient(id, apiBase, catField, say) {
     const clients = await arr(id, apiBase, 'GET', '/downloadclient');
-    if (clients.length) return;
-    const schemas = await arr(id, apiBase, 'GET', '/downloadclient/schema');
-    let s, set;
-    if (CFG.qbit) {
-      s = schemas.find(x => x.implementation === 'QBittorrent');
-      const u = new URL(CFG.qbit);
-      set = { host: u.hostname === '127.0.0.1' || u.hostname === 'localhost' ? 'qbittorrent' : u.hostname, port: Number(u.port) || 8080, username: CFG.qbitUser || '', password: CFG.qbitPass || '', [catField]: id };
-    } else if (CFG.deluge) {
-      s = schemas.find(x => x.implementation === 'Deluge');
-      const u = new URL(CFG.deluge);
-      set = { host: u.hostname === '127.0.0.1' || u.hostname === 'localhost' ? 'deluge' : u.hostname, port: Number(u.port) || 8112, password: CFG.delugePass || 'deluge', [catField]: id };
+    if (clients.some(c => ['QBittorrent', 'Deluge'].includes(c.implementation))) return say('Nedladdningsklienten finns redan');
+    const want = CFG.qbit ? 'QBittorrent' : CFG.deluge ? 'Deluge' : '';
+    let template = null;
+    for (const src of ['radarr', 'sonarr']) {
+      if (template || !keyOf(src)) continue;
+      try { template = (await arr(src, '/api/v3', 'GET', '/downloadclient')).find(c => c.enable && (!want || c.implementation === want) && ['QBittorrent', 'Deluge'].includes(c.implementation)); } catch { /* not reachable */ }
+      if (template) template.from = src;
     }
-    if (!s) { say('Ingen nedladdningsklient att koppla – lägg in den själv'); return; }
-    say(`Nedladdningsklient: ${s.implementation}`);
+    const impl = template ? template.implementation : want;
+    if (!impl) throw new Error('ingen qBittorrent eller Deluge hittad – lägg in nedladdningsklienten själv');
+    const s = (await arr(id, apiBase, 'GET', '/downloadclient/schema')).find(x => x.implementation === impl);
+    const set = {};
+    if (template) {
+      for (const f of template.fields) if (['host', 'port', 'useSsl', 'urlBase', 'username'].includes(f.name)) set[f.name] = f.value;
+    } else {
+      const u = new URL(impl === 'Deluge' ? CFG.deluge : CFG.qbit);
+      const local = ['127.0.0.1', 'localhost'].includes(u.hostname);
+      Object.assign(set, { host: local ? (impl === 'Deluge' ? 'deluge' : 'qbittorrent') : u.hostname, port: Number(u.port) || (impl === 'Deluge' ? 8112 : 8080) });
+      if (impl === 'QBittorrent') set.username = CFG.qbitUser || '';
+    }
+    set.password = impl === 'Deluge' ? (CFG.delugePass || 'deluge') : (CFG.qbitPass || '');
+    set[catField] = id;
+    if (impl === 'Deluge' && CFG.deluge) await delugeLabelPlugin().catch(e => say(`Deluge: ${e.message}`));
+    say(`Nedladdningsklient: ${impl} på ${set.host}:${set.port}${template ? ` (som i ${template.from === 'radarr' ? 'Radarr' : 'Sonarr'})` : ''}`);
     s.fields.forEach(f => { if (f.name in set) f.value = set[f.name]; });
-    await arr(id, apiBase, 'POST', '/downloadclient?forceSave=true', { ...s, name: s.implementation === 'Deluge' ? 'Deluge' : 'qBittorrent', enable: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true });
+    await retryConnect(() => arr(id, apiBase, 'POST', '/downloadclient?forceSave=true', { ...s, name: impl === 'Deluge' ? 'Deluge' : 'qBittorrent', enable: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true }), 30000);
   }
   async function addToProwlarr(id, implementation, say) {
-    if (!keyOf('prowlarr')) return;
+    if (!keyOf('prowlarr')) return say('Prowlarr saknas – hoppar över');
     const apps = await arr('prowlarr', '/api/v1', 'GET', '/applications');
     if (apps.some(a => a.implementation === implementation)) return;
-    say(`Prowlarr: synkar indexerare till ${implementation}`);
     const schema = (await arr('prowlarr', '/api/v1', 'GET', '/applications/schema')).find(s => s.implementation === implementation);
     const set = { prowlarrUrl: 'http://prowlarr:9696', baseUrl: arrUrl(id), apiKey: keyOf(id) };
     schema.fields.forEach(f => { if (f.name in set) f.value = set[f.name]; });
-    await arr('prowlarr', '/api/v1', 'POST', '/applications?forceSave=true', { ...schema, name: implementation, syncLevel: 'fullSync' });
+    await retryConnect(() => arr('prowlarr', '/api/v1', 'POST', '/applications?forceSave=true', { ...schema, name: implementation, syncLevel: 'fullSync' }));
   }
   async function jellyfinLibrary(name, type, folder, say) {
-    if (!jfApi) return;
-    try {
-      const libs = await jfApi('GET', '/Library/VirtualFolders');
-      if ((libs || []).some(l => l.CollectionType === type || (l.Locations || []).includes(folder))) return;
-      say(`Jellyfin: biblioteket ${name} (${folder})`);
-      await jfApi('POST', `/Library/VirtualFolders?name=${encodeURIComponent(name)}&collectionType=${type}&refreshLibrary=true&paths=${encodeURIComponent(folder)}`, { LibraryOptions: {} });
-    } catch (e) { say(`Jellyfin: ${e.message} – lägg till biblioteket själv`); }
+    if (!jfApi) return say('Jellyfin saknas – hoppar över');
+    const libs = await jfApi('GET', '/Library/VirtualFolders');
+    if ((libs || []).some(l => l.CollectionType === type || (l.Locations || []).includes(folder))) return;
+    await jfApi('POST', `/Library/VirtualFolders?name=${encodeURIComponent(name)}&collectionType=${type}&refreshLibrary=true&paths=${encodeURIComponent(folder)}`, { LibraryOptions: {} });
   }
 
   // ---------------- jobs (install takes minutes – run in the background, report progress) ----------------
+  // a failed wiring step doesn't stop the others: the log ends with what is left to do by hand
   function runJob(id, what, fn) {
     if (jobs.get(id) && jobs.get(id).running) throw Object.assign(new Error('pågår redan'), { status: 409 });
-    const job = { running: true, what, log: [], started: Date.now(), ok: null };
+    const job = { running: true, what, log: [], started: Date.now(), ok: null, failed: [] };
     jobs.set(id, job);
     const say = m => { job.log.push(`${new Date().toISOString().slice(11, 19)} ${m}`); log(`plugins: ${id}: ${m}`); };
-    fn(say).then(() => { job.ok = true; say('Klart ✓'); }, e => { job.ok = false; say(`Fel: ${e.message}`); }).finally(() => { job.running = false; });
+    const step = async (name, f) => {
+      say(`${name} …`);
+      try { await f(); } catch (e) { job.failed.push(name); say(`✗ ${name}: ${short(e.message)}`); }
+    };
+    fn(say, step).then(() => {
+      job.ok = !job.failed.length;
+      say(job.ok ? 'Klart ✓' : `Installerat, men gör detta för hand: ${job.failed.join('; ')}`);
+    }, e => { job.ok = false; say(`Fel: ${short(e.message)}`); }).finally(() => { job.running = false; });
     return job;
   }
 
@@ -315,24 +367,24 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
     if (!dockerOk()) throw Object.assign(new Error('Rularr har ingen åtkomst till Docker (/var/run/docker.sock)'), { status: 400 });
     const settings = settingsFor(id, given);
     for (const [k, n] of Object.entries(CATALOG[id].needs || {})) if (!settings[k]) throw Object.assign(new Error(`${n.label} saknas`), { status: 400 });
-    return runJob(id, 'install', async say => {
+    return runJob(id, 'install', async (say, step) => {
       const ctx = await context();
       say(`Stacken: nätverk ${ctx.network}, inställningar i ${ctx.configRoot || '–'}, media i ${ctx.dataDir || '–'}`);
       await createAndStart(id, ctx, settings, say);
       st.installed[id] = { installedAt: Date.now(), settings };
       save();
-      await wire(id, ctx, settings, say);
+      await wire(id, ctx, settings, say, step);
     });
   }
   async function update(id) {
     if (!st.installed[id]) throw Object.assign(new Error('inte installerat'), { status: 404 });
     if (st.installed[id].adopted) throw Object.assign(new Error('installerad utanför Rularr – uppdatera den där'), { status: 400 });
-    return runJob(id, 'update', async say => { const ctx = await context(); await createAndStart(id, ctx, settingsFor(id), say); await wire(id, ctx, settingsFor(id), say); });
+    return runJob(id, 'update', async (say, step) => { const ctx = await context(); await createAndStart(id, ctx, settingsFor(id), say); await wire(id, ctx, settingsFor(id), say, step); });
   }
   // a container the user set up themselves: wire it, show it in the menu – but never recreate or remove it
   async function wireOnly(id) {
     if (!CATALOG[id]) throw Object.assign(new Error('okänt tillägg'), { status: 404 });
-    return runJob(id, 'wire', async say => { const ctx = await context(); await wire(id, ctx, settingsFor(id), say); });
+    return runJob(id, 'wire', async (say, step) => { const ctx = await context(); await wire(id, ctx, settingsFor(id), say, step); });
   }
   function adopt(id, on) {
     if (on) st.installed[id] = { ...(st.installed[id] || {}), adopted: true, installedAt: Date.now(), settings: settingsFor(id) };
@@ -340,12 +392,12 @@ module.exports = function createPlugins({ CFG, dataDir, arrConfigDir = '/arr-con
     save();
     return { ok: true };
   }
-  async function restart(id) { await docker('POST', `/containers/${id}/restart`, undefined, { raw: true }); return { ok: true }; }
+  async function restart(id) { await docker('POST', `/containers/${cname(id)}/restart`, undefined, { raw: true }); return { ok: true }; }
   async function remove(id) {
     if (st.installed[id] && st.installed[id].adopted) return adopt(id, false);
     const s = await status(id);
     if (s.exists && !s.managed) throw Object.assign(new Error('containern installerades inte av Rularr'), { status: 400 });
-    if (s.exists) await docker('DELETE', `/containers/${id}?force=1`);
+    if (s.exists) await docker('DELETE', `/containers/${cname(id)}?force=1`);
     delete st.installed[id];
     save();
     return { ok: true, kept: 'inställningarna ligger kvar i config-mappen' };
