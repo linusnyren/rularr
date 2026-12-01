@@ -279,13 +279,14 @@ async function jellyfinProxy(req, res, s, subpath, opts = {}) {
 }
 
 // ---------- upcoming episodes (Sonarr's calendar) ----------
-// New episodes of the series in the library over the next weeks – for "Upcoming episodes" on Home (web and Apple TV).
+// New episodes of the series in Sonarr over the next weeks – also seasons Sonarr doesn't fetch (unmonitored): you
+// still want to know what's coming. For "Upcoming episodes" on Home (web and Apple TV).
 let upcomingCache = { t: 0, v: null };
 async function upcoming() {
   if (upcomingCache.v && Date.now() - upcomingCache.t < 15 * 60e3) return upcomingCache.v;
   if (!CFG.sonarr) return [];
   const start = new Date(Date.now() - 6 * 3600e3).toISOString(), end = new Date(Date.now() + 21 * 864e5).toISOString();
-  const r = await fetch(`${CFG.sonarr.replace(/\/+$/, '')}/api/v3/calendar?${new URLSearchParams({ start, end, includeSeries: 'true', unmonitored: 'false' })}`,
+  const r = await fetch(`${CFG.sonarr.replace(/\/+$/, '')}/api/v3/calendar?${new URLSearchParams({ start, end, includeSeries: 'true', unmonitored: 'true' })}`,
     { headers: { 'X-Api-Key': CFG.sonarrKey }, signal: AbortSignal.timeout(10000) });
   if (!r.ok) throw Object.assign(new Error(`Sonarr ${r.status}`), { status: 502 });
   const v = (await r.json()).filter(e => e.seasonNumber > 0).map(e => {
