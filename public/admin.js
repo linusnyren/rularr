@@ -144,7 +144,8 @@ const ADMIN_TABS = [
   ['prowlarr', 'Prowlarr', '🔎'], ['bazarr', 'Bazarr', '💬'], ['qbittorrent', 'qBittorrent', '⇣'],
 ];
 function renderAdminNav() {
-  $('#adminNav').innerHTML = ADMIN_TABS.map(([id, name, ico]) => `<button data-tab="${id}" class="${id === ADM.tab ? 'on' : ''}"><span class="ico">${ico}</span>${name}</button>`).join('');
+  const deluge = state.me && state.me.features && state.me.features.downloadClient === 'deluge';
+  $('#adminNav').innerHTML = ADMIN_TABS.filter(([id]) => !(deluge && id === 'qbittorrent')).map(([id, name, ico]) => `<button data-tab="${id}" class="${id === ADM.tab ? 'on' : ''}"><span class="ico">${ico}</span>${name}</button>`).join('');
 }
 $('#adminNav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showAdminTab(b.dataset.tab); });
 $('#adminClose').addEventListener('click', closeTop);
@@ -202,7 +203,8 @@ const ADMIN_VIEWS = {
     const lanHost = (() => { const x = S.me.urls.find(v => /\/\/(10\.|192\.168\.|172\.)/.test(v)); return x ? new URL(x).hostname : ''; })();
     let netHtml;
     if (n.publicHost) netHtml = `<div class="net ok">✓ Din domän <b>${esc(n.publicHost)}</b> används – porten ${n.port} antas vara öppen i routern.</div>`;
-    else if (u.cgnat) netHtml = `<div class="net bad">✗ Din internetleverantör delar din IP-adress med andra (CGNAT), så ingen kan nå din server utifrån. Du kan ändå se det dina vänner delar med dig. Be leverantören om en egen publik IP-adress för att dela själv.</div>`;
+    else if (u.cgnat && !(S.me.mesh || []).length && !S.me.ownUrls) netHtml = `<div class="net bad">✗ Din internetleverantör delar din IP-adress med andra (CGNAT), så ingen kan nå din server direkt utifrån. Du kan ändå se det dina vänner delar med dig. För att dela själv: gå med i samma VPN-nät som vännen (NetBird, Tailscale, ZeroTier – Rularr hittar adressen själv), eller lägg en tunnel framför Rularr (t.ex. Cloudflare Tunnel) och skriv dess adress under <b>Egna adresser</b> nedan.</div>`;
+    else if (u.cgnat) netHtml = `<div class="net ok">✓ Din internetleverantör delar din IP-adress (CGNAT), men dina vänner når dig via ${(S.me.mesh || []).length ? 'VPN-nätet' : 'dina egna adresser'}.</div>`;
     else if (u.mapped) netHtml = `<div class="net ok">✓ Porten ${u.externalPort || n.port} öppnades automatiskt i routern (${esc(u.router)}, ${esc(u.method)}). Din publika adress är ${esc(n.externalIp)}.</div>`;
     else if (u.router) netHtml = `<div class="net warn">Routern ${esc(u.router)} (${esc(u.method)}) hittades${n.externalIp ? `, publik adress ${esc(n.externalIp)}` : ''}. Porten öppnas automatiskt när du skapat en inbjudan${u.error ? ` (senast: ${esc(u.error)})` : ''}. Fungerar det inte: öppna port <b>${n.port}</b> (TCP) i routern till <b>${esc(lanHost || 'den här datorn')}</b>.</div>`;
     else netHtml = `<div class="net warn">Ingen router med automatisk portöppning (UPnP/NAT-PMP) hittades. För att dina vänner ska nå dig: öppna port <b>${n.port}</b> (TCP) i routern till <b>${esc(lanHost || 'den här datorn')}</b>.${n.seenIp || n.externalIp ? ` Din publika adress är ${esc(n.externalIp || n.seenIp)}.` : ''}</div>`;
@@ -211,6 +213,10 @@ const ADMIN_VIEWS = {
         <div class="adm-card-body">
           <label class="fld"><span class="fld-name">Namn som vännerna ser</span><span class="row-inline"><input id="fedName" value="${esc(S.me.name)}"><button class="btn" id="fedNameSave">Spara</button></span></label>
           ${netHtml}
+          ${(S.me.mesh || []).length ? `<div class="net ok">✓ VPN-nät hittat (NetBird/Tailscale/ZeroTier/WireGuard): ${S.me.mesh.map(esc).join(', ')} – vänner i samma nät når dig där.</div>` : ''}
+          <label class="fld"><span class="fld-name">Egna adresser</span>
+            <span class="row-inline"><input id="fedUrls" value="${esc(S.me.ownUrls || '')}" placeholder="https://rularr.min.domän, https://100.64.0.5:8585" spellcheck="false"><button class="btn" id="fedUrlsSave">Spara</button></span>
+            <span class="muted small">Om Rularr nås via en tunnel eller omvänd proxy (Cloudflare Tunnel, Caddy, nginx) eller en VPN-adress som inte hittas själv. Flera med kommatecken.</span></label>
           <div class="muted small">Adresser i inbjudningar: ${S.me.urls.map(esc).join(', ') || '–'}</div>
         </div></section>
       <section class="adm-card"><div class="adm-card-head"><h3>Bjud in en vän</h3><p class="muted">Välj vad som ska delas. Inbjudan gäller i 7 dagar och kan bara användas en gång.</p></div>
@@ -230,6 +236,11 @@ const ADMIN_VIEWS = {
       <section class="adm-card"><div class="adm-card-head"><h3>Vänner</h3></div>
         <div class="adm-card-body" id="peerList">${S.peers.length ? '' : '<div class="empty">Inga vänner anslutna än.</div>'}</div></section>`);
 
+    $('#fedUrlsSave')?.addEventListener('click', async () => {
+      const v = $('#fedUrls').value.split(/[\s,]+/).filter(Boolean).join(', ');
+      try { await api('/api/admin/config', { method: 'PUT', body: { general: { fedUrl: v } } }); toast('Sparat – vännerna får de nya adresserna'); showAdminTab('sharing'); }
+      catch (e) { toast(e.message, true); }
+    });
     $('#fedNameSave').addEventListener('click', async () => { try { await api('/api/fed/admin/name', { method: 'PUT', body: { name: $('#fedName').value } }); toast('Sparat'); } catch (e) { toast(e.message, true); } });
     $('#invCreate').addEventListener('click', async e => {
       const libs = $$('input[name="invLib"]:checked').map(i => i.value);

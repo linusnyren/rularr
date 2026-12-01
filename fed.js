@@ -433,7 +433,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
     if (sub === '/state' && req.method === 'GET') {
       st.invites = st.invites.filter(i => i.expires > Date.now());
       return send(res, 200, {
-        me: { id: st.id, name: myName(), urls: myUrls(), fp: cert.fp },
+        me: { id: st.id, name: myName(), urls: myUrls(), fp: cert.fp, mesh: meshAddrs(), ownUrls: String(CFG.fedUrl || '') },
         network: { externalIp: net.externalIp, seenIp: net.seenIp, upnp: net.upnp, port: Number(CFG.fedPort || CFG.port), publicHost: CFG.publicHost || '' },
         libraries: await allLibraries().catch(() => []),
         peers: st.peers.map(publicPeer),

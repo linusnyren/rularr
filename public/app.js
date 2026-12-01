@@ -836,7 +836,8 @@ async function openSeerrItem(type, tmdbId, replay) {
   });
 }
 
-// ---------------- nedladdningar (qBittorrent) ----------------
+// ---------------- nedladdningar (qBittorrent or Deluge) ----------------
+const dlClientName = () => (state.me && state.me.features && state.me.features.downloadClient === 'deluge') ? 'Deluge' : 'qBittorrent';
 const TOR_STATE = {
   downloading: ['Laddar ner', ''], forcedDL: ['Laddar ner', ''], metaDL: ['Hämtar metadata', ''], forcedMetaDL: ['Hämtar metadata', ''],
   stalledDL: ['Väntar på peers', 'paused'], queuedDL: ['I kö', 'paused'], pausedDL: ['Pausad', 'paused'], stoppedDL: ['Pausad', 'paused'],
@@ -883,7 +884,7 @@ async function loadTorrents() {
     $('#dlPillText').textContent = active.length ? `${fmtSpeed(d.transfer.dl)} · ${active.length}` : 'Inget laddas';
     $('#dlToggle').classList.toggle('idle', !downloading);
   } catch (e) {
-    $('#dlStats').innerHTML = `<div class="stat wide"><span class="dot bad"></span>qBittorrent: ${esc(e.message)}</div>`;
+    $('#dlStats').innerHTML = `<div class="stat wide"><span class="dot bad"></span>${dlClientName()}: ${esc(e.message)}</div>`;
     $('#dlPillText').textContent = '!';
   }
 }
@@ -893,7 +894,7 @@ $('#dlPanel').addEventListener('click', async e => {
   const t = lastTorrents?.torrents.find(x => x.hash === hash);
   const body = { action: b.dataset.act, hashes: [hash] };
   if (body.action === 'delete') {
-    if (!confirm(`Ta bort "${t?.name}" från qBittorrent?\n\nFilerna ligger kvar på disken (Radarr/Sonarr har redan importerat dem om de är klara).`)) return;
+    if (!confirm(`Ta bort "${t?.name}" från ${dlClientName()}?\n\nFilerna ligger kvar på disken (Radarr/Sonarr har redan importerat dem om de är klara).`)) return;
   }
   b.disabled = true;
   try { await api('/api/qbit/action', { method: 'POST', body }); await loadTorrents(); }
