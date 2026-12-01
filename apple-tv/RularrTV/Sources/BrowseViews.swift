@@ -134,6 +134,8 @@ struct SearchView: View {
 struct DiscoverView: View {
     @EnvironmentObject var model: AppModel
     @State private var lists: [(String, [SeerrResult])] = []
+    @State private var networks: [BrowseEntry] = []
+    @State private var studios: [BrowseEntry] = []
     @State private var movieGenres: [BrowseEntry] = []
     @State private var tvGenres: [BrowseEntry] = []
 
@@ -143,17 +145,19 @@ struct DiscoverView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     RequestsRow()
                     ForEach(lists.prefix(3), id: \.0) { title, items in Row(title: L(title)) { ForEach(items) { SeerrCard(item: $0) } } }
-                    BrowseChips(title: L("Series by network"), entries: Browse.networks)
+                    if !networks.isEmpty { BrowseChips(title: L("Series by network"), entries: networks, kind: "network") }
                     ForEach(lists.dropFirst(3), id: \.0) { title, items in Row(title: L(title)) { ForEach(items) { SeerrCard(item: $0) } } }
-                    BrowseChips(title: L("Films by studio"), entries: Browse.studios)
-                    if !movieGenres.isEmpty { BrowseChips(title: L("Film genres"), entries: movieGenres) }
-                    if !tvGenres.isEmpty { BrowseChips(title: L("Series genres"), entries: tvGenres) }
+                    if !studios.isEmpty { BrowseChips(title: L("Films by studio"), entries: studios, kind: "studio") }
+                    if !movieGenres.isEmpty { BrowseChips(title: L("Film genres"), entries: movieGenres, kind: "moviegenre") }
+                    if !tvGenres.isEmpty { BrowseChips(title: L("Series genres"), entries: tvGenres, kind: "tvgenre") }
                 }
                 .padding(.vertical, 40)
             }
             .rularrDestinations()
         }
         .task { if lists.isEmpty { await load() } }
+        // networks/studios take Rularr a moment the first time – load them on their own
+        .task { if networks.isEmpty, let api = model.api { (networks, studios) = await Browse.load(api) } }
     }
 
     private func load() async {

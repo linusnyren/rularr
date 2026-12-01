@@ -1,7 +1,7 @@
 import SwiftUI
 
-// More to discover: series by TV network, films by studio, and by genre – through Rularr's /api/seerr/browse/…
-// (TMDb ids, the same ones Seerr's own sliders use). Networks and studios are shown by name only – no logos.
+// More to discover: series by TV network, films by studio, and by genre – through Rularr's /api/seerr/browse/….
+// Which networks and studios comes from Rularr (from what's popular); they're shown by name only – no logos.
 
 struct BrowseEntry: Hashable, Identifiable {
     var id: String { path }
@@ -10,32 +10,32 @@ struct BrowseEntry: Hashable, Identifiable {
     let mediaType: String   // movie | tv – the results don't always say
 }
 
+/// The networks and studios worth browsing – worked out by Rularr from what's popular right now (no names built in)
 enum Browse {
-    static let networks: [BrowseEntry] = [
-        ("Netflix", 213), ("Disney+", 2739), ("Prime Video", 1024), ("Apple TV+", 2552), ("HBO", 49), ("Hulu", 453),
-        ("Paramount+", 4330), ("Peacock", 3353), ("BBC One", 4), ("AMC", 174), ("Showtime", 67), ("Starz", 318),
-    ].map { BrowseEntry(name: $0.0, path: "/api/seerr/browse/network/\($0.1)", mediaType: "tv") }
+    struct Source: Decodable { var id: Int; var name: String }
+    struct Sources: Decodable { var networks: [Source]; var studios: [Source] }
 
-    static let studios: [BrowseEntry] = [
-        ("Disney", 2), ("Pixar", 3), ("Marvel Studios", 420), ("Lucasfilm", 1), ("Warner Bros.", 174), ("Universal", 33),
-        ("Paramount", 4), ("Sony Pictures", 34), ("20th Century Studios", 127928), ("DreamWorks", 521), ("A24", 41077),
-        ("Studio Ghibli", 10342),
-    ].map { BrowseEntry(name: $0.0, path: "/api/seerr/browse/studio/\($0.1)", mediaType: "movie") }
+    static func load(_ api: API) async -> (networks: [BrowseEntry], studios: [BrowseEntry]) {
+        guard let s: Sources = try? await api.get("/api/seerr/browse") else { return ([], []) }
+        return (s.networks.map { BrowseEntry(name: $0.name, path: "/api/seerr/browse/network/\($0.id)", mediaType: "tv") },
+                s.studios.map { BrowseEntry(name: $0.name, path: "/api/seerr/browse/studio/\($0.id)", mediaType: "movie") })
+    }
 }
 
 /// A row of names to browse by (network, studio, genre)
 struct BrowseChips: View {
     let title: String
     let entries: [BrowseEntry]
+    var kind = "x"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(title).font(.title3.bold()).padding(.leading, 90)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 24) {
-                    ForEach(entries) { e in
+                    ForEach(Array(entries.enumerated()), id: \.1.id) { n, e in
                         NavigationLink(value: Route.browse(e)) { Text(e.name).padding(.horizontal, 12) }
-                            .accessibilityIdentifier("browse-\(e.name)")
+                            .accessibilityIdentifier("browse-\(kind)-\(n)")
                     }
                 }
                 .padding(.horizontal, 90).padding(.vertical, 24)

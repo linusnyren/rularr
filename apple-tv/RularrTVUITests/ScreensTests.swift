@@ -119,8 +119,11 @@ final class ScreensTests: XCTestCase {
                 focus(app.buttons["request-1"]); sleep(2)
                 shot("12b-your-requests")
                 // more to discover: a TV network's series, as a grid that pages
-                select(app.buttons["browse-Netflix"], "Netflix")
-                XCTAssertTrue(app.staticTexts["Netflix"].waitForExistence(timeout: 15), "network page didn't open")
+                let network = app.buttons["browse-network-0"]
+                XCTAssertTrue(network.waitForExistence(timeout: 20), "no networks to browse")
+                let name = network.label
+                select(network, "first network")
+                XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 15), "network page didn't open")
                 sleep(3)
                 shot("12c-browse-network")
                 remote.press(.menu); sleep(2)

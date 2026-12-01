@@ -11,7 +11,7 @@ in the web app, where a keyboard makes sense.
 | **Home** | Hero banner, *Continue watching* (plays straight away), *New in the library*, a row per friend sharing with you, *Trending* |
 | **Library** | Movies and series as a poster grid, your friends' shared libraries as extra tabs, sort by added/A–Z/rating/newest |
 | **Search** | Your library, your friends' libraries and everything requestable – in one search |
-| **Discover** | Your requests with progress; trending, popular and upcoming films and series; series by TV network (Netflix, HBO, Disney+ …), films by studio (Pixar, A24, Ghibli …) and by genre – request with one click |
+| **Discover** | Your requests with progress; trending, popular and upcoming films and series; series by TV network and films by studio (Rularr picks the ones behind what's popular right now) and by genre – request with one click |
 | **Details** | Backdrop and logo, IMDb/Rotten Tomatoes ratings, resume/from the beginning, watched, favourite, seasons and episodes, cast, similar titles |
 | **People** | What an actor is in – in your library and elsewhere (requestable) |
 | **Player** | AVPlayer: Dolby Vision, HDR10+, Atmos, Apple Lossless, subtitles in your language, resume, progress synced with Jellyfin, next episode automatically |

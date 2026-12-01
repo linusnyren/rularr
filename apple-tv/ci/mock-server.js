@@ -215,6 +215,11 @@ http.createServer((req, res) => {
     const page = Number(q.get('page') || 1);
     return json(res, 200, { page, totalPages: 2, results: SEERR.map(s => ({ ...s, id: s.id + page * 100, title: `${s.title} ${page}`, name: `${s.title} ${page}` })) });
   }
+  // fictional networks and studios (Rularr works these out from what's popular)
+  if (p === '/api/seerr/browse') return json(res, 200, {
+    networks: [{ id: 901, name: 'Fjord TV' }, { id: 902, name: 'Northline' }, { id: 903, name: 'Harbour Channel' }, { id: 904, name: 'Copper Media' }],
+    studios: [{ id: 801, name: 'Lantern Pictures' }, { id: 802, name: 'Glasshouse Films' }, { id: 803, name: 'Satellite Animation' }],
+  });
   if (/^\/api\/seerr\/genres\/(movie|tv)$/.test(p)) return json(res, 200, [{ id: 18, name: 'Drama' }, { id: 35, name: 'Comedy' }, { id: 16, name: 'Animation' }]);
   if (p === '/api/seerr/search') return json(res, 200, { results: SEERR.filter(s => s.title.toLowerCase().includes((q.get('query') || '').toLowerCase())), totalResults: 1 });
   if (/^\/api\/seerr\/(movie|tv)\/\d+$/.test(p)) { const s = SEERR.find(x => p.endsWith('/' + x.id)) || SEERR[0]; return json(res, 200, { ...s, runtime: 112, externalIds: { imdbId: 'tt0000009' } }); }

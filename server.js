@@ -346,6 +346,42 @@ const DISCOVER = {
   upcomingtv: '/discover/tv/upcoming',
 };
 
+// Networks and studios to browse by – worked out from what's popular right now (the networks behind popular and
+// trending series, the studios behind popular films), so no names are built in anywhere. Cached for 6 hours.
+const browseSources = new Map();     // lang → { t, v }
+async function findBrowseSources(lang) {
+  const hit = browseSources.get(lang);
+  if (hit && Date.now() - hit.t < 6 * 3600e3) return hit.v;
+  const tv = new Set(), movie = new Set();
+  const lists = [['/discover/tv', 1], ['/discover/tv', 2], ['/discover/tv', 3], ['/discover/trending', 1], ['/discover/trending', 2],
+                 ['/discover/movies', 1], ['/discover/movies', 2], ['/discover/movies', 3]];
+  for (const [p, page] of lists) {
+    try {
+      const d = await seerrFetch(p + '?' + seerrQuery({ page, language: lang }));
+      for (const r of d.results || []) {
+        if (r.mediaType === 'tv' || p === '/discover/tv') tv.add(r.id);
+        else if (r.mediaType === 'movie' || p === '/discover/movies') movie.add(r.id);
+      }
+    } catch { /* one list failing is fine */ }
+  }
+  const count = new Map();   // key → { id, name, n }
+  const add = (kind, x) => { if (!x || !x.id || !x.name) return; const k = kind + x.id; const c = count.get(k) || { kind, id: x.id, name: x.name, n: 0 }; c.n++; count.set(k, c); };
+  const jobs = [...[...tv].slice(0, 60).map(id => ['tv', id]), ...[...movie].slice(0, 60).map(id => ['movie', id])];
+  for (let i = 0; i < jobs.length; i += 6) {
+    await Promise.all(jobs.slice(i, i + 6).map(async ([type, id]) => {
+      try {
+        const d = await seerrFetch(`/${type}/${id}?language=${lang}`);
+        if (type === 'tv') (d.networks || []).forEach(x => add('network', x));
+        else (d.productionCompanies || []).forEach(x => add('studio', x));
+      } catch { /* skip */ }
+    }));
+  }
+  const top = kind => [...count.values()].filter(c => c.kind === kind && c.n >= 2).sort((a, b) => b.n - a.n).slice(0, 16).map(({ id, name }) => ({ id, name }));
+  const v = { networks: top('network'), studios: top('studio') };
+  browseSources.set(lang, { t: Date.now(), v });
+  return v;
+}
+
 async function seerrApi(req, res, s, sub, url) {
   const q = url.searchParams;
   const lang = reqLang(req);
@@ -359,7 +395,8 @@ async function seerrApi(req, res, s, sub, url) {
     return send(res, 200, await seerrFetch('/search?' + seerrQuery({ query: q.get('query') || '', page: q.get('page') || 1, language: lang }), { userId: asUser }));
   }
   let m;
-  // browse by TV network, film studio or genre (TMDb ids, as in Seerr's own sliders), paged
+  if (req.method === 'GET' && sub === '/browse') return send(res, 200, await findBrowseSources(lang));
+  // browse by TV network, film studio or genre (TMDb ids), paged
   if (req.method === 'GET' && (m = sub.match(/^\/browse\/(network|studio|moviegenre|tvgenre)\/(\d+)$/))) {
     const path = { network: '/discover/tv/network/', studio: '/discover/movies/studio/', moviegenre: '/discover/movies/genre/', tvgenre: '/discover/tv/genre/' }[m[1]] + m[2];
     return send(res, 200, await seerrFetch(path + '?' + seerrQuery({ page: Math.max(1, Number(q.get('page')) || 1), language: lang }), { userId: asUser }));
