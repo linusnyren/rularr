@@ -82,10 +82,12 @@ gen s-movtext.mp4         $V $A2 -i sub.srt -map 0:v -map 1:a -map 2:s $X264 -c:
 # (image subtitles – PGS/DVD – can't be generated with ffmpeg; the burn-in path is checked by the app's UI test)
 rm -f "$WORK/media/sub.srt" "$WORK/media/sub.ass" "$WORK/media/sub.vtt"
 cp "$WORK/media/v-h264.mp4" "$WORK/media/s-external.mp4" && printf '1\n00:00:00,500 --> 00:00:05,500\nExternal subtitle\n' > "$WORK/media/s-external.en.srt"
-# several audio tracks: E-AC-3, TrueHD and AAC (the app lets you switch)
+# several audio tracks: E-AC-3, TrueHD and AAC (the app lets you switch). The audio ends just before the video: a 6 s
+# clip otherwise gets a 21 ms audio-only tail segment, shorter than one E-AC-3 frame (32 ms), which AVPlayer chokes on –
+# in a real film that would only be the very last segment.
 PAN="pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0"
 gen m-multiaudio.mkv      $V -f lavfi -i sine=frequency=440:duration=6:sample_rate=48000 \
-                          -filter_complex "[1:a]asplit=3[x][y][z];[x]$PAN[a0];[y]$PAN[a1]" -map 0:v -map "[a0]" -map "[a1]" -map "[z]" \
+                          -filter_complex "[1:a]atrim=0:5.9,asplit=3[x][y][z];[x]$PAN[a0];[y]$PAN[a1]" -map 0:v -map "[a0]" -map "[a1]" -map "[z]" \
                           $X264 -c:a:0 eac3 -c:a:1 truehd -strict -2 -c:a:2 aac \
                           -metadata:s:a:0 language=eng -metadata:s:a:1 language=eng -metadata:s:a:2 language=swe
 
