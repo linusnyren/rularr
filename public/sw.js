@@ -1,6 +1,6 @@
 // Rularr service worker – only runs over HTTPS (a browser requirement).
 // The shell is fetched network-first (so updates show up immediately), posters are cached.
-const SHELL = 'rularr-shell-v14';
+const SHELL = 'rularr-shell-v16';
 const IMAGES = 'mh-img-v1';
 const SHELL_FILES = ['/', '/style.css', '/i18n.js', '/i18n-en.js', '/app.js', '/details.js', '/admin.js', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
 

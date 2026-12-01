@@ -761,11 +761,12 @@ function addIndexerCard(c, existing) {
 
 
 // ---------------------------------------------------------------- tillägg (the plugin marketplace)
+const PLUGIN_STATE = { running: 'kör', exited: 'stoppad', created: 'skapad', restarting: 'startar om', paused: 'pausad', dead: 'trasig' };
 const pluginStatePill = p => !p.status ? '' : p.status.running ? '<span class="pill ok">Kör</span>'
-  : p.status.exists ? `<span class="pill warn">${esc(p.status.state)}</span>` : '';
-const pluginUiUrl = p => p.port ? `${location.protocol}//${location.hostname}:${p.port}` : '';
+  : p.status.exists ? `<span class="pill warn">${esc(PLUGIN_STATE[p.status.state] || p.status.state)}</span>` : '';
+const pluginUiUrl = p => { const port = (p.status && p.status.hostPort) || (p.status && p.status.exists ? 0 : p.port); return port ? `${location.protocol}//${location.hostname}:${port}` : ''; };
 function pluginFieldsHtml(p, prefix) {
-  const f = Object.entries(p.fields || {}).map(([k, d]) => `<label class="fld"><span class="fld-name">${esc(d.label)}</span><input data-pf="${k}" value="${esc((p.settings || {})[k] ?? d.def ?? '')}"></label>`);
+  const f = Object.entries(p.fields || {}).map(([k, d]) => `<label class="fld"><span class="fld-name">${esc(d.label)}</span><input data-pf="${k}" value="${esc((p.settings || {})[k] ?? (p.defaults || {})[k] ?? d.def ?? '')}"></label>`);
   const n = Object.entries(p.needs || {}).map(([k, d]) => `<label class="fld"><span class="fld-name">${esc(d.label)}</span><input data-pf="${k}" type="password" placeholder="${(p.settings || {})[k] ? '•••••• (sparad)' : ''}" autocomplete="off"><span class="muted small">${esc(d.help || '')}</span></label>`);
   return [...f, ...n].join('');
 }
@@ -778,20 +779,19 @@ async function followPluginJob(id, out) {
     await new Promise(r => setTimeout(r, 1500));
   }
 }
-ADMIN_VIEWS.plugins = async c => {
+ADMIN_VIEWS.plugins = async body => {
+  const c = body.appendChild(document.createElement('div'));   // own root: its handler goes away with the view
   const d = await api('/api/admin/plugins');
   if (!d.docker) {
     c.insertAdjacentHTML('beforeend', `<section class="adm-card"><div class="adm-card-body"><div class="net warn">Rularr har ingen åtkomst till Docker, så tillägg kan inte installeras härifrån. Lägg till <code>- /var/run/docker.sock:/var/run/docker.sock</code> under <code>volumes:</code> för Rularr i docker-compose.yml och starta om. Det ger Rularr samma rättigheter som Docker på datorn – gör det bara på en server du litar på.</div></div></section>`);
   } else if (d.contextError) {
     c.insertAdjacentHTML('beforeend', `<div class="net warn">${esc(d.contextError)}</div>`);
   } else if (d.context) {
-    c.insertAdjacentHTML('beforeend', `<p class="muted">Tilläggen läggs upp som resten av stacken: nätverket <b>${esc(d.context.network)}</b>, inställningar i <code>${esc(d.context.configRoot)}</code>, media i <code>${esc(d.context.dataDir)}</code> – och kopplas ihop med Radarr, Sonarr, Prowlarr, nedladdningsklienten och Jellyfin där det går.</p>`);
+    c.insertAdjacentHTML('beforeend', `<p class="muted">Tilläggen läggs upp som resten av stacken: nätverket <b>${esc(d.context.network)}</b>, inställningar ${d.context.config === 'Docker-volymer' ? 'i Docker-volymer' : `i <code>${esc(d.context.config)}</code>`}, media i <code>${esc(d.context.media || '–')}</code> – och kopplas ihop med Radarr, Sonarr, Prowlarr, nedladdningsklienten och Jellyfin där det går.</p>`);
   }
-  const groups = {};
-  d.plugins.forEach(p => (groups[p.category] = groups[p.category] || []).push(p));
-  c.insertAdjacentHTML('beforeend', Object.entries(groups).map(([cat, list]) => `<h3 class="adm-sub">${esc(cat)}</h3><div class="plugin-grid">${list.map(p => `
+  c.insertAdjacentHTML('beforeend', `<div class="plugin-grid">${d.plugins.map(p => `
     <section class="adm-card plugin" data-plugin="${p.id}">
-      <div class="adm-card-head"><h3>${esc(p.icon)} ${esc(p.name)} ${pluginStatePill(p)}</h3><p class="muted">${esc(p.desc)}</p></div>
+      <div class="adm-card-head"><div class="plugin-cat">${esc(p.category)}</div><h3>${esc(p.icon)} ${esc(p.name)} ${pluginStatePill(p)}</h3><p class="muted">${esc(p.desc)}</p></div>
       <div class="adm-card-body">
         ${!p.installed && p.status && p.status.exists && !p.status.managed ? `<div class="net ok">Finns redan – uppsatt utanför Rularr. Rularr rör inte containern, men kan koppla ihop den med resten och visa den i menyn.</div>
             <div class="adm-actions"><button class="btn btn-primary" data-wire="${p.id}">Koppla ihop</button><button class="btn" data-adopt="${p.id}">Visa i menyn</button>${pluginUiUrl(p) ? `<a class="btn ghost" href="${pluginUiUrl(p)}" target="_blank" rel="noopener">Öppna</a>` : ''}</div>`
@@ -799,7 +799,7 @@ ADMIN_VIEWS.plugins = async c => {
           : `${pluginFieldsHtml(p)}<div class="adm-actions"><button class="btn btn-primary" data-install="${p.id}" ${d.docker ? '' : 'disabled'}>Installera</button><a class="muted small" href="${esc(p.website)}" target="_blank" rel="noopener">Om ${esc(p.name)}</a></div>`}
         <div class="pjob"></div>
       </div>
-    </section>`).join('')}</div>`).join(''));
+    </section>`).join('')}</div>`);
   c.addEventListener('click', async e => {
     const tab = e.target.closest('[data-open-tab]');
     if (tab) return showAdminTab(tab.dataset.openTab);
@@ -824,7 +824,8 @@ ADMIN_VIEWS.plugins = async c => {
     } catch (err) { toast(err.message, true); b.disabled = false; }
   });
 };
-async function pluginView(c, id) {
+async function pluginView(body, id) {
+  const c = body.appendChild(document.createElement('div'));
   const d = await api('/api/admin/plugins');
   const p = d.plugins.find(x => x.id === id);
   if (!p) { c.insertAdjacentHTML('beforeend', '<div class="empty">Okänt tillägg.</div>'); return; }
@@ -832,7 +833,7 @@ async function pluginView(c, id) {
   c.insertAdjacentHTML('beforeend', `
     <section class="adm-card"><div class="adm-card-head"><h3>${esc(p.icon)} ${esc(p.name)} ${pluginStatePill(p)}</h3><p class="muted">${esc(p.desc)}</p></div>
       <div class="adm-card-body">
-        <div class="muted small">${s.exists ? `Container <code>${esc(id)}</code> · ${esc(s.image || '')} · ${esc(s.state || '')}${s.started ? ` sedan ${new Date(s.started).toLocaleString(LOCALE)}` : ''}` : 'Containern finns inte – installera om.'}</div>
+        <div class="muted small">${s.exists ? `Container <code>${esc(s.name || id)}</code>${s.hostPort ? ` · port ${s.hostPort}` : ''} · ${esc(s.image || '')} · ${esc(PLUGIN_STATE[s.state] || s.state || '')}${s.started ? ` sedan ${new Date(s.started).toLocaleString(LOCALE)}` : ''}` : 'Containern finns inte – installera om.'}</div>
         <div class="adm-actions">
           ${pluginUiUrl(p) ? `<a class="btn btn-primary" href="${pluginUiUrl(p)}" target="_blank" rel="noopener">Öppna ${esc(p.name)}</a>` : ''}
           ${p.adopted ? `<button class="btn" data-pact="wire">Koppla ihop</button><button class="btn" data-pact="restart">Starta om</button>

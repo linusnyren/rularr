@@ -25,8 +25,17 @@ This gives Rularr Docker's rights on the machine (root-level) – only do it on 
 administrators can use plugins.
 
 New containers are laid out like the stack that's already running – read from Radarr/Sonarr/Jellyfin: the same
-Docker network, the config folder next to theirs (`<config>/<plugin>`), the same `/data` (hardlinks), user and time
-zone. API keys are read from the services' own config files, as Rularr already does.
+Docker network, user and time zone, and the same media mounts (hardlinks). The common layouts all work:
+
+- containers named `radarr` (container_name) or by compose (`rularr-radarr-1`, as Rularr's installer makes them)
+- config in folders (`<config>/<plugin>`) or in named volumes (`<project>_<plugin>-config`)
+- one `/data` tree, or separate folders like `/movies` + `/downloads` (Lidarr then gets the same folders plus a
+  `music` folder next to them)
+- Rularr on the host network (it uses the published ports) or on the stack's network (service names)
+
+Folders are translated between containers, so Jellyfin gets the music library at the path *it* sees it. If a port
+is already taken on the machine, the next free one is used. API keys come from the mounted config folders, Rularr's
+settings, or the container itself.
 
 **Already running it yourself?** Rularr sees an app with the same name that it didn't create and never touches it:
 it can still **wire it up** (e.g. FlareSolverr into Prowlarr) and **show it in the menu**.
@@ -40,6 +49,14 @@ Uninstalling removes the container; its settings stay in the config folder.
 
 ## Testing
 
-`tests/plugins/sandbox.sh` runs every plugin and combination (qBittorrent or Deluge, an existing container, updates,
-changed settings, outside keys, uninstall) against a throwaway stack on its own Docker network – a running stack on
-the same machine is not touched – and cleans up after itself.
+`tests/plugins/sandbox.sh` runs about 100 checks against throwaway stacks, each on its own Docker network – a
+running stack on the same machine is not touched – and cleans up after itself (about 4 minutes once images are
+pulled):
+
+- **A** a container_name stack with config folders and `/data`: every plugin, qBittorrent and Deluge, a taken port,
+  two installs at once, update/reinstall without duplicates, changed settings, outside keys, a container the user
+  made themselves, uninstall
+- **B** the installer's layout: compose names, named volumes, Jellyfin on `/data/media`, the stack's own FlareSolverr
+- **D** separate `/movies` + `/downloads`, no Prowlarr and no download client (what's left by hand is listed)
+- **E** no stack at all
+- **G** a real Rularr on the stack's network over HTTP (signed out, ordinary user, admin) and in a headless browser

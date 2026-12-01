@@ -622,5 +622,7 @@ a.rate:hover { border-color: rgba(255,255,255,.28); background: rgba(12,13,16,.7
 /* admin: plugin marketplace */
 .plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .plugin-grid .adm-card { margin: 0; }
-.adm-sub { margin: 18px 0 8px; font-size: .95rem; color: var(--muted); }
+.plugin-cat { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 4px; }
+.plugin-grid .adm-card { display: flex; flex-direction: column; }
+.plugin-grid .adm-card-body { margin-top: auto; }
 .plog { white-space: pre-wrap; font-size: .75rem; max-height: 240px; overflow: auto; background: var(--bg-3); border-radius: 8px; padding: 8px; margin-top: 10px; }

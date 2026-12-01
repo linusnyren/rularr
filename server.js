@@ -744,7 +744,8 @@ const showcase = createShowcase({ CFG, jfAdmin, send });
 const ratings = createRatings({ CFG, seerrFetch });
 const createTv = require('./tv');
 // the plugin marketplace (more of the *arr ecosystem, installed and wired by Rularr – needs the Docker socket)
-const plugins = createPlugins({ CFG, dataDir: CFG.dataDir, jfApi, svcUrl: id => (config.effective().services[id] || {}).url || '' });
+const plugins = createPlugins({ CFG, dataDir: CFG.dataDir, jfApi, svcUrl: id => (config.effective().services[id] || {}).url || '', svcKey: id => (config.effective().services[id] || {}).apiKey || '',
+  prefix: process.env.RULARR_PLUGIN_PREFIX || '' });   // tests only: a sandbox stack's container-name prefix
 const tv = createTv({ CFG, send, readJson, createSession, VERSION });
 let recentCache = { t: 0, data: [] };
 async function recentlyWatched() {
