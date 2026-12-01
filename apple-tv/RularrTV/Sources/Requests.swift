@@ -109,8 +109,11 @@ struct RequestsRow: View {
     @StateObject private var feed = RequestsFeed()
 
     var body: some View {
-        Group {
-            if !feed.items.isEmpty {
+        // always a view to hang the task on – an empty Group never appears, so it would never load anything
+        VStack(alignment: .leading, spacing: 0) {
+            if feed.items.isEmpty {
+                Color.clear.frame(height: 1)
+            } else {
                 Row(title: L("Your requests")) { ForEach(feed.items) { RequestCard(request: $0) } }
             }
         }

@@ -113,6 +113,12 @@ final class ScreensTests: XCTestCase {
             select(tab(t), t)
             sleep(4)
             shot(name)
+            // Discover starts with your requests (the mock has one on its way, one waiting, one looking, one ready)
+            if t == "Discover" {
+                XCTAssertTrue(app.buttons["request-1"].waitForExistence(timeout: 20), "Your requests row missing")
+                focus(app.buttons["request-1"]); sleep(2)
+                shot("12b-your-requests")
+            }
         }
     }
 
