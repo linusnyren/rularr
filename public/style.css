@@ -604,3 +604,11 @@ a.rate:hover { border-color: rgba(255,255,255,.28); background: rgba(12,13,16,.7
 .peer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chk { display: inline-flex; align-items: center; gap: 8px; font-size: .92rem; cursor: pointer; }
 .chk input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+
+/* Discover: browse by network, studio, genre */
+.browse { display: grid; gap: 8px; margin: 4px 0 16px; }
+.browse-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.browse-label { font-size: .78rem; color: var(--muted); flex: none; width: 92px; }
+.browse-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 2px 0; }
+.browse-chips .chip { border: 1px solid var(--line); white-space: nowrap; cursor: pointer; }
+.browse-chips .chip.on { background: var(--accent, #e5a00d); color: #000; border-color: transparent; }

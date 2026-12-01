@@ -9,7 +9,7 @@ const state = {
   me: null,
   views: [],
   lib: { viewId: null, type: 'Movie', start: 0, total: 0, loading: false },
-  disc: { key: 'trending', page: 1, total: 1 },
+  disc: { key: 'trending', page: 1, total: 1, path: null, type: null },
   reqMine: false,
 };
 
@@ -285,7 +285,7 @@ async function start() {
   state.peersP = f.sharing ? api('/api/fed/peers').catch(() => []) : Promise.resolve([]);
   loadPeerRows();
   loadViews();
-  loadDiscover(true);
+  loadDiscover(true); loadBrowse();
   loadRequests();
   loadActivity();
   startPolling();
@@ -402,16 +402,38 @@ async function loadLibrary(reset) {
 $('#discTabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   $$('#discTabs button').forEach(x => x.classList.toggle('on', x === b));
-  state.disc.key = b.dataset.k;
-  loadDiscover(true);
+  $$('#discBrowse .chip').forEach(x => x.classList.toggle('on', false));
+  state.disc.key = b.dataset.k; state.disc.path = null;
+  loadDiscover(true); loadBrowse();
 });
+// Browse by TV network, film studio or genre – Rularr works out which networks and studios from what's popular
+$('#discBrowse').addEventListener('click', e => {
+  const b = e.target.closest('[data-path]'); if (!b) return;
+  $$('#discTabs button').forEach(x => x.classList.toggle('on', false));
+  $$('#discBrowse .chip').forEach(x => x.classList.toggle('on', x === b));
+  state.disc.path = b.dataset.path; state.disc.type = b.dataset.type;
+  loadDiscover(true); loadBrowse();
+});
+async function loadBrowse() {
+  if (loadBrowse.done) return;
+  loadBrowse.done = true;
+  try {
+    const [b, mg, tg] = await Promise.all([api('/api/seerr/browse'), api('/api/seerr/genres/movie').catch(() => []), api('/api/seerr/genres/tv').catch(() => [])]);
+    const rows = [['Kanaler', 'network', 'tv', b.networks], ['Studior', 'studio', 'movie', b.studios],
+                  ['Filmgenrer', 'moviegenre', 'movie', mg], ['Seriegenrer', 'tvgenre', 'tv', tg]].filter(r => (r[3] || []).length);
+    $('#discBrowse').innerHTML = rows.map(([label, kind, type, list]) => `<div class="browse-row"><span class="browse-label">${label}</span>
+      <div class="browse-chips">${list.map(x => `<button class="chip" data-path="/api/seerr/browse/${kind}/${x.id}" data-type="${type}">${esc(x.name)}</button>`).join('')}</div></div>`).join('');
+    $('#discBrowse').hidden = !rows.length;
+  } catch { loadBrowse.done = false; }
+}
 $('#discMore').addEventListener('click', () => loadDiscover(false));
 async function loadDiscover(reset) {
   const D = state.disc;
   if (reset) { D.page = 1; $('#discGrid').innerHTML = skeletons(18); }
   try {
-    const d = await api(`/api/seerr/discover/${D.key}?page=${D.page}`);
-    const html = d.results.filter(r => r.mediaType !== 'person').map(seerrCard).join('');
+    const d = await api(D.path ? `${D.path}?page=${D.page}` : `/api/seerr/discover/${D.key}?page=${D.page}`);
+    // a network's or genre's list doesn't say film or series on each title
+    const html = d.results.filter(r => r.mediaType !== 'person').map(r => seerrCard(D.path && !r.mediaType ? { ...r, mediaType: D.type } : r)).join('');
     if (reset) $('#discGrid').innerHTML = html; else $('#discGrid').insertAdjacentHTML('beforeend', html);
     D.total = d.totalPages; D.page++;
     $('#discMore').hidden = D.page > D.total;
