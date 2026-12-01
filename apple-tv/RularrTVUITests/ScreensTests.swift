@@ -119,8 +119,10 @@ final class ScreensTests: XCTestCase {
                 focus(app.buttons["request-1"]); sleep(2)
                 shot("12b-your-requests")
                 // more to discover: a TV network's series, as a grid that pages
+                // the network row is further down – rows below the screen don't exist until scrolled to
                 let network = app.buttons["browse-network-0"]
-                XCTAssertTrue(network.waitForExistence(timeout: 20), "no networks to browse")
+                for _ in 0..<12 where !network.exists { remote.press(.down); usleep(700_000) }
+                XCTAssertTrue(network.waitForExistence(timeout: 10), "no networks to browse")
                 let name = network.label
                 select(network, "first network")
                 XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 15), "network page didn't open")
@@ -221,38 +223,31 @@ final class ScreensTests: XCTestCase {
 
 
 extension ScreensTests {
-    /// Search, open a result, go back – and search for something else (it used to get stuck on the title page)
+    /// Search, open a result, go back – and get back to the search field for a new search (it used to get stuck)
     func testSearchAgain() {
+        let server = ProcessInfo.processInfo.environment["MOCK_URL"] ?? "http://127.0.0.1:8585"
         launch(language: "en")
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "not signed in")
+        app.terminate()
+        app.launchArguments = ["-rularr.server", server, "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-rularr.searchQuery", "Fjord"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30), "not signed in after restart")
         select(tab("Search"), "Search tab")
+        XCTAssertTrue(app.buttons["poster-s1"].waitForExistence(timeout: 15), "no search results")
         sleep(2)
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
-        // tvOS 26 doesn't put the focus in the field when the tab opens (tvOS 27 does): move there like a person would
-        func reachField() -> Bool {
-            if field.hasFocus { return true }
-            for _ in 0..<6 where !field.hasFocus { remote.press(.up); usleep(500_000) }
-            if !field.hasFocus { _ = focus(field) }
-            if field.hasFocus { remote.press(.select); usleep(800_000) }
-            return field.hasFocus || app.keyboards.firstMatch.exists
-        }
-        XCTAssertTrue(reachField(), "can't reach the search field")
-        field.typeText("Fjord")
-        sleep(3)
         shot("17-search-results")
         select(app.buttons["poster-s1"], "a search result")
         XCTAssertTrue(app.buttons["detail-play"].waitForExistence(timeout: 15), "title page didn't open")
         shot("18-search-title")
         remote.press(.menu); sleep(2)
         shot("19-search-back")
-        // a new search: the field must be reachable again
+        // back on the results: the search field must be reachable again (swipe up), for a new search
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.exists, "search field gone after going back")
-        if !reachField() { shot("19b-search-field-unreachable"); XCTFail("can't get back to the search field after opening a title") ; return }
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "Glass")
-        sleep(3)
-        shot("20-search-again")
-        XCTAssertTrue(app.buttons["poster-m3"].waitForExistence(timeout: 10), "couldn't search again after going back")
+        var reached = field.hasFocus
+        for _ in 0..<8 where !reached { remote.press(.up); usleep(600_000); reached = field.hasFocus || app.keyboards.firstMatch.exists }
+        shot("20-search-field-again")
+        XCTAssertTrue(reached, "can't get back to the search field after opening a title")
     }
 }
 

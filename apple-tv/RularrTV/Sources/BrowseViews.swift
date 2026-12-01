@@ -85,7 +85,9 @@ struct LibraryView: View {
 /// Search: own library, friends' libraries and everything requestable (Seerr)
 struct SearchView: View {
     @EnvironmentObject var model: AppModel
-    @State private var query = ""
+    /// UI tests: -rularr.searchQuery <text> starts with that search (typing into tvOS's search keyboard from a test
+    /// isn't possible on every tvOS version)
+    @State private var query = UserDefaults.standard.string(forKey: "rularr.searchQuery") ?? ""
     @State private var mine: [Item] = []
     @State private var friends: [(Peer, [Item])] = []
     @State private var requestable: [SeerrResult] = []
@@ -109,6 +111,7 @@ struct SearchView: View {
                 }
             }
             .searchable(text: $query)
+            .task { if !query.isEmpty { await search(query) } }
             .onChange(of: query) { _, q in
                 task?.cancel()
                 task = Task { try? await Task.sleep(nanoseconds: 400_000_000); if !Task.isCancelled { await search(q) } }
