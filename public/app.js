@@ -863,13 +863,26 @@ $('#dlPanel').addEventListener('click', async e => {
   try { await api('/api/qbit/action', { method: 'POST', body }); await loadTorrents(); }
   catch (err) { toast(err.message, true); b.disabled = false; }
 });
+// Downloads: a side panel on wide screens (can be hidden – remembered), a sheet on narrow ones
+const narrow = () => matchMedia('(max-width: 1100px)').matches;
+const setDlCollapsed = on => {
+  document.body.classList.toggle('dl-collapsed', on);
+  try { localStorage.setItem('rularr_dl_collapsed', on ? '1' : '0'); } catch { /* private mode */ }
+};
+try { if (localStorage.getItem('rularr_dl_collapsed') === '1') document.body.classList.add('dl-collapsed'); } catch { /* ignore */ }
 $('#dlToggle').addEventListener('click', () => {
-  if (matchMedia('(max-width: 1100px)').matches) {
+  if (narrow()) {
     $('#dlPanel').classList.add('open');
     pushOverlay('dl', () => $('#dlPanel').classList.remove('open'));
-  } else $('#dlPanel').scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (document.body.classList.contains('dl-collapsed')) setDlCollapsed(false);
+  else $('#dlPanel').scrollTo({ top: 0, behavior: 'smooth' });
 });
-$('#dlClose').addEventListener('click', closeTop);
+$('#dlClose').addEventListener('click', () => {
+  if (!narrow()) return setDlCollapsed(true);
+  // close through the history if it's ours, otherwise directly – it must never get stuck open
+  if (overlays.length && overlays[overlays.length - 1].name === 'dl') closeTop();
+  else $('#dlPanel').classList.toggle('open', false);
+});
 
 // ---------------- pollning ----------------
 let pollTimers = [];

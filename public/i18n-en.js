@@ -7,6 +7,7 @@ window.I18N_EN = {
     'Välkommen': 'Welcome', 'God morgon': 'Good morning', 'Hej igen': 'Welcome back', 'God kväll': 'Good evening', 'God natt': 'Good night',
     'Logga in med ditt Jellyfin-konto': 'Sign in with your Jellyfin account', 'Användarnamn': 'Username', 'Lösenord': 'Password',
     'Kanaler': 'Networks', 'Studior': 'Studios', 'Filmgenrer': 'Film genres', 'Seriegenrer': 'Series genres',
+    'Dölj': 'Hide',
     'Logga in': 'Sign in', 'Logga ut': 'Sign out', 'I biblioteket': 'In the library', 'filmer': 'movies', 'serier': 'series', 'avsnitt': 'episodes',
     'Välkommen! Börja med att ange adressen till din Jellyfin-server.': 'Welcome! Start by entering the address of your Jellyfin server.',
     'Jellyfin-adress': 'Jellyfin address', 'Fortsätt': 'Continue',

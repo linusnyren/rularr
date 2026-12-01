@@ -612,3 +612,9 @@ a.rate:hover { border-color: rgba(255,255,255,.28); background: rgba(12,13,16,.7
 .browse-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 2px 0; }
 .browse-chips .chip { border: 1px solid var(--line); white-space: nowrap; cursor: pointer; }
 .browse-chips .chip.on { background: var(--accent, #e5a00d); color: #000; border-color: transparent; }
+
+/* downloads panel hidden on a wide screen (✕ – the downloads button brings it back) */
+@media (min-width: 1101px) {
+  body.dl-collapsed .layout { grid-template-columns: minmax(0, 1fr); }
+  body.dl-collapsed .dl-panel { display: none; }
+}
