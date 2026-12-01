@@ -46,6 +46,21 @@ Video goes **your Jellyfin → your Rularr → your friend's Rularr → their de
 ever talks to their own Rularr. The quality they get depends on your *upload* speed: a 4K remux needs 60–80 Mbit/s,
 1080p 10–20 Mbit/s – *Auto* quality steps down by itself when needed.
 
+## Behind CGNAT, a VPN or a tunnel
+
+Sharing needs one of the two servers to be reachable by the other. When the router can't open a port (CGNAT, a
+mobile connection, a VPN that carries all traffic), use one of these – Rularr tries every address it knows, in order:
+
+| Setup | What to do |
+|---|---|
+| **NetBird, Tailscale, ZeroTier or WireGuard** – both servers on the same private network | Nothing: Rularr finds its addresses on the VPN (`wt0`, `tailscale0`, `zt…`, `wg…`) and puts them in invites. The connection is checked with the server's own certificate as usual. |
+| **Cloudflare Tunnel** or another tunnel/reverse proxy with a real certificate (Caddy, nginx with Let's Encrypt) | Point it at Rularr's port and add its address under **Settings → General → Own addresses for sharing**, e.g. `https://rularr.example.com`. The tunnel shows its own certificate, so for that address Rularr checks the certificate the usual way and the server behind it by the certificate it reports (it must match the invite). The tunnel may pass requests on as plain http; Rularr accepts that from a proxy on the same machine or home network that says the original was https (`X-Forwarded-Proto: https`). |
+| **Several addresses** | Comma separated in the same setting, e.g. `https://rularr.example.com, https://100.64.0.5:8585`. |
+
+Friends get new addresses automatically (servers tell each other when theirs change). Cloudflare's terms restrict
+using its network for large amounts of video – check them before you stream through a Cloudflare Tunnel; a VPN mesh
+like NetBird or Tailscale has no such limit.
+
 ## Settings
 
 | Variable | Default | Notes |

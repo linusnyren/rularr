@@ -28,6 +28,10 @@
 - README rewritten around what you can do
 - **Fixed:** files with MP3 audio that had to be repacked into HLS (e.g. DivX/Xvid AVIs, MKVs) didn't play on
   Apple devices – Apple's HLS doesn't take MP3 inside fMP4. It's now converted (web app and Apple TV)
+- **Sharing behind CGNAT, a VPN or a tunnel**: addresses on NetBird/Tailscale/ZeroTier/WireGuard are found and
+  shared automatically; several own addresses; Cloudflare Tunnel and reverse proxies with a public certificate work
+  (CA-checked TLS for those addresses, the server behind still checked against the invite; plain http accepted from a
+  local proxy that says the original was https). See [docs/sharing.md](docs/sharing.md)
 - **ASS/SSA subtitles are no longer burned in** (web app, AirPlay and Apple TV): delivered separately and added to
   the HLS stream as WebVTT by Rularr – the video is copied instead of re-encoded, and HDR is kept
 - **Fixed:** adding Rularr to an existing stack with the example compose file crashed at start (`EACCES` on

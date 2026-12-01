@@ -172,6 +172,7 @@ window.I18N_EN = {
     'Öppna porten i routern automatiskt för delning (UPnP)': 'Open the port in the router automatically for sharing (UPnP)',
     'Extern port för delning (om routern skickar en annan port hit)': 'External port for sharing (if the router forwards a different port here)',
     'Egen adress för delning (t.ex. https://min.domän:8585)': 'Own address for sharing (e.g. https://my.domain:8585)',
+    'Egna adresser för delning, kommaseparerade – t.ex. en Cloudflare Tunnel eller omvänd proxy (https://rularr.min.domän) eller en VPN-adress (https://100.64.0.5:8585). NetBird/Tailscale/ZeroTier/WireGuard hittas själv': 'Own addresses for sharing, comma separated – e.g. a Cloudflare Tunnel or reverse proxy (https://rularr.my.domain) or a VPN address (https://100.64.0.5:8585). NetBird/Tailscale/ZeroTier/WireGuard are found by themselves',
     // genrer (Jellyfin/TMDb med svensk metadata)
     'Äventyr': 'Adventure', 'Animerat': 'Animation', 'Animation': 'Animation', 'Komedi': 'Comedy', 'Kriminal': 'Crime', 'Dokumentär': 'Documentary',
     'Familj': 'Family', 'Historia': 'History', 'Skräck': 'Horror', 'Mysterium': 'Mystery', 'Romantik': 'Romance', 'Krig': 'War', 'Västern': 'Western',

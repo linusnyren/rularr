@@ -153,6 +153,15 @@ async function pipeUpstream(req, res, url, init) {
   Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
 }
 
+// A tunnel or reverse proxy on this machine or the home network (cloudflared, Caddy, nginx, NetBird's proxy …) that
+// terminated https and passes the request on as http says so with X-Forwarded-Proto – library sharing accepts that
+// (the connection from outside was encrypted; peers authenticate with their token)
+function fromLocalHttpsProxy(req) {
+  const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const local = ip === '127.0.0.1' || ip === '::1' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip);
+  return local && String(req.headers['x-forwarded-proto'] || '').toLowerCase().split(',')[0].trim() === 'https';
+}
+
 // ---------- HLS segments: survive impatient players ----------
 // Starting a stream deep into a big file (4K remux, audio converted) can take Jellyfin longer than an Apple TV waits
 // for the first segment: AVPlayer gives up after ~3 s and asks again, five times, then fails ("Cannot open"). Aborting
@@ -778,7 +787,7 @@ const server = http.createServer(async (req, res) => {
     }
     // other Rularr servers (library sharing) – only over TLS
     if (p.startsWith('/fed/')) {
-      if (!req.socket.encrypted) return send(res, 403, { error: 'kräver https' });
+      if (!req.socket.encrypted && !fromLocalHttpsProxy(req)) return send(res, 403, { error: 'kräver https' });
       return await fed.handlePeer(req, res, p);
     }
     if (p === '/api/login' && req.method === 'POST') return await login(req, res);

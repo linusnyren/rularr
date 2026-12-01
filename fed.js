@@ -75,16 +75,29 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
   // the home-network address comes from Rularr's own address (PUBLIC_URL), which has the port as reachable from
   // outside the container; the external port is the same unless the router forwards another one (SHARING_PORT)
   function lanAddr() { try { const u = new URL(CFG.publicUrl); return { host: u.hostname, port: Number(u.port) || CFG.port }; } catch { return null; } }
+  // Addresses on a VPN mesh this machine is part of – a friend on the same NetBird/Tailscale/ZeroTier/WireGuard network
+  // reaches us there even when neither of us can open a port (CGNAT, a VPN for all traffic)
+  const MESH_IF = /^(wt|nb|tailscale|ts|zt|wg|utun|nordlynx)/i;
+  function meshAddrs() {
+    const out = [];
+    for (const [name, list] of Object.entries(os.networkInterfaces())) {
+      if (!MESH_IF.test(name)) continue;
+      for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+    }
+    return out;
+  }
   function myUrls() {
     const lan = lanAddr();
     const port = Number(CFG.fedPort || (net.upnp && net.upnp.mapped && net.upnp.externalPort) || (lan && lan.port) || CFG.port);
     const urls = [];
-    if (CFG.fedUrl) urls.push(CFG.fedUrl.replace(/\/+$/, ''));
+    // own addresses first (several, comma separated): a Cloudflare Tunnel or reverse proxy, a VPN address …
+    for (const u of String(CFG.fedUrl || '').split(/[\s,]+/)) if (/^https?:\/\//i.test(u)) urls.push(u.replace(/\/+$/, ''));
     if (CFG.publicHost) urls.push(`https://${CFG.publicHost}:${port}`);
     const ext = net.externalIp || net.seenIp;
     if (ext) urls.push(`https://${ext}:${port}`);
+    for (const ip of meshAddrs()) urls.push(`https://${ip}:${(lan && lan.port) || CFG.port}`);
     if (lan) urls.push(`https://${lan.host}:${lan.port}`);
-    return [...new Set(urls)];
+    return [...new Set(urls)].slice(0, 8);
   }
 
   // ---------- talking to a peer over pinned TLS ----------
@@ -107,7 +120,13 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
       const u = new URL('/fed/v1/hello', url);
       const req = https.request(u, { method: 'GET', rejectUnauthorized: false, servername: 'rularr-peer', timeout: 8000 }, res => {
         const c = res.socket.getPeerCertificate();
-        if (!c || normFp(c.fingerprint256) !== normFp(fp)) { res.destroy(); return reject(new Error('fel certifikat – inbjudan stämmer inte med servern')); }
+        if (!c || normFp(c.fingerprint256) !== normFp(fp)) {
+          res.destroy();
+          // a tunnel or reverse proxy in front (Cloudflare Tunnel, Let's Encrypt): trust its certificate the usual way,
+          // and check the server behind it by the certificate it reports against the invite
+          if (isHostname(u.hostname)) return fetchHelloViaCa(u, fp).then(resolve, reject);
+          return reject(new Error('fel certifikat – inbjudan stämmer inte med servern'));
+        }
         let body = '';
         res.on('data', d => { body += d; });
         res.on('end', () => {
@@ -120,6 +139,31 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
       req.end();
     });
   }
+  const isHostname = h => !!h && !/^[\d.]+$/.test(h) && !h.includes(':');
+  function fetchHelloViaCa(u, fp) {
+    return new Promise((resolve, reject) => {
+      const req = https.request(u, { method: 'GET', timeout: 8000 }, res => {
+        let body = '';
+        res.on('data', d => { body += d; });
+        res.on('end', () => {
+          try {
+            const hello = JSON.parse(body);
+            const pem = String(hello.certPem || '');
+            const real = pem && normFp(new crypto.X509Certificate(pem).fingerprint256);
+            if (real !== normFp(fp)) return reject(new Error('fel certifikat – inbjudan stämmer inte med servern'));
+            resolve({ pem, hello, ca: true });
+          } catch (e) { reject(new Error('svarar inte som Rularr')); }
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('svarar inte')));
+      req.on('error', reject);
+      req.end();
+    });
+  }
+  // addresses that sit behind a tunnel/proxy with a public certificate: plain CA-checked TLS (the token authenticates)
+  const caAgent = new https.Agent({ keepAlive: true, maxSockets: 32 });
+  const agentForUrl = (peer, url) => ((peer.caUrls || []).includes(url) ? caAgent : agentFor(peer));
+
   // a request to a peer; tries its addresses in order and remembers the one that works
   function peerRequest(peer, method, p, { headers = {}, body, timeout = 15000, stream = false } = {}) {
     const urls = [peer.activeUrl, ...(peer.urls || [])].filter((u, i, a) => u && a.indexOf(u) === i);
@@ -127,7 +171,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
       if (i >= urls.length) return reject(new Error(`${peer.name} går inte att nå`));
       const u = new URL(p, urls[i]);
       const req = https.request(u, {
-        method, agent: agentFor(peer), timeout,
+        method, agent: agentForUrl(peer, urls[i]), timeout,
         headers: { ...headers, Authorization: `Bearer ${peer.outToken}`, 'X-Rularr-Proto': String(PROTO) },
       }, res => {
         if (peer.activeUrl !== urls[i]) { peer.activeUrl = urls[i]; save(); }
@@ -144,8 +188,14 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
       });
       req.on('timeout', () => req.destroy(new Error('timeout')));
       req.on('error', e => {
-        // certificate problems are final; network problems → next address
-        if (/certificate/.test(e.message)) return reject(e);
+        // our pinned certificate isn't what answers on a hostname: a tunnel/proxy (Cloudflare Tunnel, Let's Encrypt)
+        // in front of the peer – use CA-checked TLS for that address from now on (the token authenticates)
+        if (/certificate/.test(e.message) && isHostname(u.hostname) && !(peer.caUrls || []).includes(urls[i])) {
+          peer.caUrls = [...(peer.caUrls || []), urls[i]].slice(-8); save();
+          return tryOne(i).then(resolve, reject);
+        }
+        // other certificate problems are final; network problems → next address
+        if (/certificate|CERT|self.signed/i.test(e.message) && !isHostname(u.hostname)) return reject(e);
         tryOne(i + 1).then(resolve, reject);
       });
       if (body !== undefined) req.write(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
@@ -238,7 +288,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
 
   async function handlePeer(req, res, p) {
     if (!cert) return send(res, 503, { error: 'delning är inte aktiverad' });
-    if (p === '/fed/v1/hello') return send(res, 200, { id: st.id, name: myName(), version: VERSION, proto: PROTO, fp: cert.fp });
+    if (p === '/fed/v1/hello') return send(res, 200, { id: st.id, name: myName(), version: VERSION, proto: PROTO, fp: cert.fp, certPem: cert.cert.toString() });
     if (p === '/fed/v1/pair' && req.method === 'POST') {
       const b = await readJson(req);
       const inv = st.invites.find(i => i.tokenHash === sha256(String(b.invite || '')));
@@ -248,7 +298,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
       st.peers = st.peers.filter(x => x.id !== b.id);        // re-pairing replaces the old record
       const theirToken = token();
       const peer = {
-        id: String(b.id), name: safeName(b.name || inv.label || 'Vän'), label: inv.label || '', urls: (b.urls || []).slice(0, 6), certPem: b.certPem, fp,
+        id: String(b.id), name: safeName(b.name || inv.label || 'Vän'), label: inv.label || '', urls: (b.urls || []).slice(0, 8), certPem: b.certPem, fp,
         outToken: String(b.token), inTokenHash: sha256(theirToken), share: { libraries: inv.libraries, allowTranscode: inv.allowTranscode !== false },
         addedAt: Date.now(), lastSeen: Date.now(), seenIp: clientIp(req),
       };
@@ -266,7 +316,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
     if (p === '/fed/v1/update' && req.method === 'POST') {
       const b = await readJson(req);
       if (b.name) peer.name = safeName(b.name);
-      if (Array.isArray(b.urls) && b.urls.length) peer.urls = b.urls.slice(0, 6);
+      if (Array.isArray(b.urls) && b.urls.length) peer.urls = b.urls.slice(0, 8);
       save();
       return send(res, 200, { ok: true, yourIp: clientIp(req), name: myName(), urls: myUrls() });
     }
@@ -354,7 +404,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
     }
     if (!got) throw new Error(`når inte ${inv.n || 'servern'} (${lastErr ? lastErr.message : 'ingen adress'})`);
     if (got.hello.id === st.id) throw new Error('det där är din egen inbjudan');
-    const peer = { id: got.hello.id, name: safeName(got.hello.name || inv.n), urls: inv.u, activeUrl: used, certPem: got.pem, fp: normFp(inv.f), outToken: '', inTokenHash: '', share: null, addedAt: Date.now() };
+    const peer = { id: got.hello.id, name: safeName(got.hello.name || inv.n), urls: inv.u, activeUrl: used, certPem: got.pem, fp: normFp(inv.f), outToken: '', inTokenHash: '', share: null, addedAt: Date.now(), caUrls: got.ca ? [used] : [] };
     const ourToken = token();
     const r = await peerRequest({ ...peer, outToken: 'pairing' }, 'POST', '/fed/v1/pair', {
       headers: { 'Content-Type': 'application/json' },
@@ -461,7 +511,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
         const r = await peerJson(peer, 'POST', '/fed/v1/update', { name: myName(), urls: myUrls() });
         if (r && r.yourIp && !net.externalIp && !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(r.yourIp)) net.seenIp = r.yourIp;
         if (r && r.name) peer.name = safeName(r.name);
-        if (r && Array.isArray(r.urls) && r.urls.length) peer.urls = r.urls.slice(0, 6);
+        if (r && Array.isArray(r.urls) && r.urls.length) peer.urls = r.urls.slice(0, 8);
       } catch { /* offline right now */ }
     }
     save();
