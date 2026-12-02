@@ -50,11 +50,13 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Popular on Fjord+"].exists, "streaming-service rows missing")
         shot("03-home-services")
         for _ in 0..<6 { app.swipeDown() }
+        sleep(3)            // a tap on a page that's still scrolling only stops the scroll
 
         // 3. a title's page
         let info = app.buttons["hero-info"]
         XCTAssertTrue(info.waitForExistence(timeout: 10), "banner's More info missing")
         info.tap()
+        if !app.buttons["detail-play"].waitForExistence(timeout: 5) { info.tap() }
         XCTAssertTrue(app.buttons["detail-play"].waitForExistence(timeout: 15), "details not shown")
         sleep(3)
         shot("04-details")
@@ -78,7 +80,8 @@ final class AppTests: XCTestCase {
             shot(name)
             if t == "Discover" {
                 let network = app.buttons["browse-network-0"]
-                for _ in 0..<8 where !network.isHittable { app.swipeUp(); sleep(1) }
+                for _ in 0..<8 where !(network.exists && network.isHittable) { app.swipeUp(); sleep(1) }
+                sleep(2)
                 XCTAssertTrue(network.exists, "no networks to browse")
                 network.tap(); sleep(3)
                 shot("08b-network")

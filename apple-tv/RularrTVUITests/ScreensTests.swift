@@ -74,8 +74,10 @@ final class ScreensTests: XCTestCase {
         sleep(2)
         shot("03b-home-services")
         // up from far down always reaches the banner, row by row
-        for _ in 0..<16 where !(app.buttons["hero-play"].hasFocus || app.buttons["hero-info"].hasFocus) { remote.press(.up); usleep(700_000) }
-        XCTAssertTrue(app.buttons["hero-play"].hasFocus || app.buttons["hero-info"].hasFocus, "couldn't move up to the banner")
+        // (the banner isn't there at all while it's scrolled away – ask whether it exists before asking about focus)
+        let onBanner = { [app] in ["hero-play", "hero-info"].contains { app.buttons[$0].exists && app.buttons[$0].hasFocus } }
+        for _ in 0..<16 where !onBanner() { remote.press(.up); usleep(700_000) }
+        XCTAssertTrue(onBanner(), "couldn't move up to the banner")
 
         // 3. details of the banner's movie: ratings, cast
         select(app.buttons["hero-info"], "More info")
