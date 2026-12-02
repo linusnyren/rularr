@@ -114,7 +114,7 @@ struct SeerrCard: View {
             ZStack(alignment: .topLeading) {
                 if item.posterPath == nil {
                     // no poster: show the title instead of an empty card
-                    Text(item.displayTitle).font(UI.isTV ? .headline : .caption.bold()).multilineTextAlignment(.center).padding(UI.s(16))
+                    Text(item.displayTitle).font(UI.isTV ? .headline : .caption.bold()).multilineTextAlignment(.center).padding(UI.s(16)).padding(.top, UI.isTV ? 0 : 20)   // under the "Requested" badge
                         .frame(width: width, height: width * 1.5, alignment: UI.isTV ? .center : .top).background(Color.white.opacity(0.08))
                 } else {
                     RemoteImage(url: API.tmdb(item.posterPath)).frame(width: width, height: width * 1.5)
