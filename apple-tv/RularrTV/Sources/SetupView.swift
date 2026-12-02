@@ -77,7 +77,7 @@ struct SignInView: View {
     @State private var pairId = ""
     @State private var status = ""
     /// the TV shows a code to approve on the phone; on the phone or iPad itself you just type your password
-    @State private var usePassword = !UI.isTV
+    @State private var usePassword = !UI.isTV && !UserDefaults.standard.bool(forKey: "rularr.codeSignIn")   // UI tests against a real server: sign in with a code
     @State private var username = ""
     @State private var password = ""
     @State private var poll: Task<Void, Never>?

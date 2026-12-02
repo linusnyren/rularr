@@ -107,4 +107,83 @@ final class AppTests: XCTestCase {
             }
         }
     }
+
+    /// Against the real Rularr (LIVE_URL, set by the Mac worker's --live jobs): sign in with a code approved in Rularr
+    /// ("Sign in on TV"), let the app pick a handful of real titles (LiveCases.swift: different video/audio/subtitle
+    /// formats), play each for 20 s and check picture, sound, the clock and subtitles. Nothing is reported to
+    /// Jellyfin (-rularr.noReporting), so nothing lands in Continue watching.
+    func testLive() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let live = env["LIVE_URL"], !live.isEmpty else { throw XCTSkip("LIVE_URL not set") }
+        var base = ["-rularr.server", live, "-rularr.codeSignIn", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                    "-rularr.noReporting", "YES"]
+        if let p = env["LIVE_PROFILE"], !p.isEmpty { base += ["-rularr.profile", p] }
+        if let title = env["LIVE_TITLE"], !title.isEmpty { base += ["-rularr.liveTitle", title] }
+
+        // 1. signed in? otherwise show the code and wait for it to be approved
+        app.launchArguments = base
+        app.launch()
+        if !tab("Library").waitForExistence(timeout: 20) {
+            let code = app.staticTexts.matching(NSPredicate(format: "label MATCHES '^[0-9]{6}$'")).firstMatch
+            if code.waitForExistence(timeout: 30) {
+                print("PAIR CODE: \(code.label) – approve it in Rularr: user menu → Sign in on TV")
+                shot("L00-pair-code")
+            }
+            XCTAssertTrue(tab("Library").waitForExistence(timeout: 600), "not signed in (code not approved within 10 minutes)")
+        }
+        app.terminate()
+
+        // 2. the titles
+        app.launchArguments = base + ["-rularr.liveCases", "YES"]
+        app.launch()
+        let casesText = app.staticTexts["live-cases"]
+        var json = ""
+        let until = Date().addingTimeInterval(120)
+        while Date() < until {
+            if casesText.exists { json = casesText.label; if json.hasPrefix("[") || json.hasPrefix("error") { break } }
+            sleep(2)
+        }
+        app.terminate()
+        guard let cases = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]], !cases.isEmpty else {
+            XCTFail("no titles from the library: '\(json.prefix(200))'"); return
+        }
+        print("LIVE titles: \(cases.count)")
+
+        // 3. play each
+        var failures = 0
+        for (n, c) in cases.enumerated() {
+            guard let id = c["id"] as? String else { continue }
+            let label = c["label"] as? String ?? id
+            let sub = c["sub"] as? Int ?? -1
+            let start = c["start"] as? Int ?? 0
+            let subCodec = (c["subCodec"] as? String ?? "").lowercased()
+            let what = "\(label) [\(c["video"] ?? "") / \(c["audio"] ?? "")\(sub >= 0 ? " / sub \(subCodec)" : "")]"
+            app.launchArguments = base + ["-rularr.autoplay", id, "-rularr.playbackProbe", "YES",
+                                          "-rularr.autoplayStart", String(start), "-rularr.autoplaySubtitle", String(sub)]
+            app.launch()
+            let probe = app.staticTexts["playback-probe"]
+            var last = "", ok = false, shown = false
+            if probe.waitForExistence(timeout: 40) {
+                let deadline = Date().addingTimeInterval(120)
+                while Date() < deadline {
+                    last = probe.label
+                    let p = Probe(last)
+                    if p.failed { break }
+                    // image subtitles are burned into the picture – no text cues to count
+                    let subOk = sub < 0 || p.cues > 0 || ["pgssub", "dvdsub", "dvbsub"].contains(subCodec)
+                    if !shown, p.playing, p.t >= Double(start) + 2, sub < 0 || p.cues > 0 {
+                        shot(String(format: "L%02d-", n + 1) + label.replacingOccurrences(of: ".", with: "-").replacingOccurrences(of: " ", with: "_"))
+                        shown = true
+                    }
+                    if p.playing, p.hasVideo, p.audio, subOk, p.t >= Double(start) + 20 { ok = true; break }
+                    sleep(1)
+                }
+                if ok && !shown { shot(String(format: "L%02d-", n + 1) + label.replacingOccurrences(of: ".", with: "-").replacingOccurrences(of: " ", with: "_")) }
+            } else { last = "player never appeared" }
+            print("LIVE \(ok ? "OK  " : "FAIL") \(what): \(last)")
+            if !ok { failures += 1; XCTFail("\(what): \(last)") }
+            app.terminate()
+        }
+        print("live playback: \(failures) failed of \(cases.count)")
+    }
 }

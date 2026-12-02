@@ -90,7 +90,7 @@ targets:
   RularrUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [RularrUITests]
+    sources: [RularrUITests, UITestsShared]
     dependencies:
       - target: Rularr
     settings:
@@ -103,7 +103,7 @@ targets:
   RularrTVUITests:
     type: bundle.ui-testing
     platform: tvOS
-    sources: [RularrTVUITests]
+    sources: [RularrTVUITests, UITestsShared]
     dependencies:
       - target: RularrTV
     settings:
