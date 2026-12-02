@@ -109,7 +109,7 @@ struct Hero: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            RemoteImage(url: model.api?.backdrop(item)).frame(height: UI.s(820)).clipped()
+            Color.clear.frame(height: UI.s(820)).overlay { RemoteImage(url: model.api?.backdrop(item)) }.clipped()
             LinearGradient(colors: [Theme.background, Theme.background.opacity(0.35), .clear], startPoint: .bottom, endPoint: .center)
             LinearGradient(colors: [Theme.background.opacity(0.75), .clear], startPoint: .leading, endPoint: .center)
             VStack(alignment: .leading, spacing: UI.s(18)) {
@@ -126,7 +126,7 @@ struct Hero: View {
                 }
                 Text(facts).foregroundStyle(.secondary)
                 if let o = item.Overview { Text(o).lineLimit(3).frame(maxWidth: UI.s(900), alignment: .leading) }
-                HStack(spacing: UI.s(24)) {
+                FitRow(spacing: UI.s(24)) {
                     Button { play(item) } label: { Label(item.resumeTicks > 0 ? L("Resume") : L("Play"), systemImage: "play.fill") }
                         .accessibilityIdentifier("hero-play")
                     NavigationLink(value: Route.item(item)) { Label(L("More info"), systemImage: "info.circle") }

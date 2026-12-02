@@ -137,8 +137,8 @@ struct RequestCard: View {
         NavigationLink(value: route) {
             ZStack(alignment: .bottom) {
                 if request.posterPath == nil {
-                    Text(request.displayTitle).font(.headline).multilineTextAlignment(.center).padding(UI.s(16))
-                        .frame(width: width, height: width * 1.5).background(Color.white.opacity(0.08))
+                    Text(request.displayTitle).font(UI.isTV ? .headline : .caption.bold()).multilineTextAlignment(.center).padding(UI.s(16))
+                        .frame(width: width, height: width * 1.5, alignment: UI.isTV ? .center : .top).background(Color.white.opacity(0.08))
                 } else {
                     RemoteImage(url: API.tmdb(request.posterPath)).frame(width: width, height: width * 1.5)
                 }

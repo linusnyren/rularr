@@ -50,7 +50,7 @@ struct DetailView: View {
 
     private var header: some View {
         ZStack(alignment: .bottomLeading) {
-            RemoteImage(url: model.api?.backdrop(it)).frame(height: UI.s(900)).clipped()
+            Color.clear.frame(height: UI.s(900)).overlay { RemoteImage(url: model.api?.backdrop(it)) }.clipped()
             LinearGradient(colors: [Theme.background, Theme.background.opacity(0.4), .clear], startPoint: .bottom, endPoint: .center)
             LinearGradient(colors: [Theme.background.opacity(0.8), .clear], startPoint: .leading, endPoint: .center)
             VStack(alignment: .leading, spacing: UI.s(18)) {
@@ -67,7 +67,7 @@ struct DetailView: View {
                 RatingsView(ratings: ratings, tmdb: it.CommunityRating)
                 if let o = it.Overview { Text(o).lineLimit(4).frame(maxWidth: UI.s(1000), alignment: .leading) }
                 if let g = it.Genres, !g.isEmpty { Text(g.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
-                HStack(spacing: UI.s(24)) {
+                FitRow(spacing: UI.s(24)) {
                     Button { fromStart = false; playing = it } label: {
                         Label(it.resumeTicks > 0 && !it.isSeries ? L("Resume") : L("Play"), systemImage: "play.fill")
                     }

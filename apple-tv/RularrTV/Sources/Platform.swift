@@ -54,3 +54,21 @@ extension View {
         #endif
     }
 }
+
+/// A row of buttons: as is on the TV and wherever it fits; on a narrow phone it scrolls sideways instead of
+/// pushing the whole page wider than the screen
+struct FitRow<Content: View>: View {
+    var spacing: CGFloat
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        #if os(tvOS)
+        HStack(spacing: spacing) { content }
+        #else
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: spacing) { content }
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: spacing) { content } }
+        }
+        #endif
+    }
+}

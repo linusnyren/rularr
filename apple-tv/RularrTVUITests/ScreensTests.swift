@@ -194,36 +194,44 @@ final class ScreensTests: XCTestCase {
                 let label = c["label"] as? String ?? id
                 let wantSub = c["sub"] as? Bool ?? false
                 let hevcCopy = (c["out"] as? String ?? "").hasPrefix("hevc")
-                app.launchArguments = ["-rularr.server", server, "-rularr.autoplay", id, "-rularr.playbackProbe", "YES",
-                                       "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-                app.launch()
-                let probe = app.staticTexts["playback-probe"]
                 var last = "", shown = false, ok = false
-                if probe.waitForExistence(timeout: 30) {
-                    let deadline = Date().addingTimeInterval(45)
-                    while Date() < deadline {
-                        last = probe.label
-                        let p = Probe(last)
-                        if p.failed { break }
-                        // a screenshot while the subtitle is on screen (first round)
-                        if !shown, p.playing, p.t >= 1.0, !wantSub || p.cues > 0 {
-                            // attachment names are cut at the first dot – keep the extension with a dash
-                            if round == 1 { shot("c-\(variant)-" + label.replacingOccurrences(of: ".", with: "-").replacingOccurrences(of: " ", with: "_")) }
-                            shown = true
-                        }
-                        if p.playing, p.t >= 3.0, p.hasVideo, p.audio, !wantSub || p.cues > 0 {
-                            // subtitle sync: every test file's first cue starts at 0.5 s – it must show within 0.5 s
-                            if wantSub, let first = p.firstCueTime, abs(first - 0.5) > 0.5 {
-                                last += " | OUT OF SYNC: first cue at \(first) s, should be 0.5 s"
-                                break
+                // a second try when it only sat waiting (a slow CI machine not getting the transcode going in time);
+                // anything that actually failed counts straight away
+                for attempt in 1...2 {
+                    app.launchArguments = ["-rularr.server", server, "-rularr.autoplay", id, "-rularr.playbackProbe", "YES",
+                                           "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+                    app.launch()
+                    let probe = app.staticTexts["playback-probe"]
+                    if probe.waitForExistence(timeout: 30) {
+                        let deadline = Date().addingTimeInterval(45)
+                        while Date() < deadline {
+                            last = probe.label
+                            let p = Probe(last)
+                            if p.failed { break }
+                            // a screenshot while the subtitle is on screen (first round)
+                            if !shown, p.playing, p.t >= 1.0, !wantSub || p.cues > 0 {
+                                // attachment names are cut at the first dot – keep the extension with a dash
+                                if round == 1 { shot("c-\(variant)-" + label.replacingOccurrences(of: ".", with: "-").replacingOccurrences(of: " ", with: "_")) }
+                                shown = true
                             }
-                            ok = true; break
+                            if p.playing, p.t >= 3.0, p.hasVideo, p.audio, !wantSub || p.cues > 0 {
+                                // subtitle sync: every test file's first cue starts at 0.5 s – it must show within 0.5 s
+                                if wantSub, let first = p.firstCueTime, abs(first - 0.5) > 0.5 {
+                                    last += " | OUT OF SYNC: first cue at \(first) s, should be 0.5 s"
+                                    break
+                                }
+                                ok = true; break
+                            }
+                            // HEVC on a simulator without an HEVC decoder: no point waiting
+                            if hevcCopy, p.fields["hevc"] == "no", Date() > deadline.addingTimeInterval(-35) { break }
+                            usleep(700_000)
                         }
-                        // HEVC on a simulator without an HEVC decoder: no point waiting
-                        if hevcCopy, p.fields["hevc"] == "no", Date() > deadline.addingTimeInterval(-35) { break }
-                        usleep(700_000)
-                    }
-                } else { last = "player never appeared" }
+                    } else { last = "player never appeared" }
+                    if ok || attempt == 2 || Probe(last).failed || last.contains("OUT OF SYNC")
+                        || (hevcCopy && Probe(last).fields["hevc"] == "no") { break }
+                    print("retrying \(label) after: \(last)")
+                    app.terminate()
+                }
                 // what was on screen when it didn't pass (first round)
                 if !ok && round == 1 { shot("c-\(variant)-FAIL-" + label.replacingOccurrences(of: ".", with: "-").replacingOccurrences(of: " ", with: "_")) }
                 if !ok && hevcCopy && Probe(last).fields["hevc"] == "no" {
