@@ -16,9 +16,14 @@ enum UI {
     /// jumps on rotation. It follows the window, not the device: iPhone Duo swaps between its outer and inner display
     /// while the app runs (and UIScreen.main can name the wrong one), iPad has Split View and Stage Manager.
     /// ScaledRoot keeps it current; views redraw through the uiScale environment value.
-    static var scale: CGFloat = 0.42
+    /// starts from the screen (right for every phone but a Duo shown on its inner display, which ScaledRoot then fixes)
+    static var scale: CGFloat = fit(UIScreen.main.bounds.size)
     static func scale(for size: CGSize) -> CGFloat {
         guard size.width > 0, size.height > 0 else { return scale }
+        return fit(size)
+    }
+    private static func fit(_ size: CGSize) -> CGFloat {
+        guard size.width > 0, size.height > 0 else { return 0.42 }
         return (min(max(min(size.width, size.height) / 935, 0.38), 0.62) * 100).rounded() / 100
     }
     #endif
@@ -102,17 +107,18 @@ struct ScaledRoot<Content: View>: View {
         #if os(tvOS)
         content
         #else
-        GeometryReader { geo in
-            // the whole window (safe area added back), so turning the phone doesn't change the short side
-            let window = CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
-                                height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
-            content
-                .environment(\.uiScale, scale)
-                .onChange(of: window, initial: true) { _, size in
-                    let s = UI.scale(for: size)
-                    if s != UI.scale { UI.scale = s; scale = s }     // set the static first: the redraw reads it
-                }
-        }
+        // measured beside the layout, not around it (a GeometryReader around the TabView froze iPhone's screen)
+        content
+            .environment(\.uiScale, scale)
+            .onGeometryChange(for: CGSize.self) { geo in
+                // the whole window (safe area added back), so turning the phone doesn't change the short side
+                CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+                       height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
+            } action: { size in
+                let s = UI.scale(for: size)
+                // only a real change of window (fold/unfold, Split View) – never a redraw for a rounding wobble
+                if abs(s - UI.scale) >= 0.02 { UI.scale = s; scale = s }   // the static first: the redraw reads it
+            }
         #endif
     }
 }
