@@ -3,6 +3,7 @@ import SwiftUI
 /// First start: find the server (Bonjour or typed address), then sign in with a code approved on the phone
 /// (Jellyfin Quick Connect via Rularr) – or with username and password.
 struct SetupView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     @StateObject private var discovery = Discovery()
     @State private var address = ""
@@ -56,6 +57,7 @@ struct SetupView: View {
 }
 
 struct Brand: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     var body: some View {
         HStack(spacing: UI.s(18)) {
             ZStack {
@@ -68,6 +70,7 @@ struct Brand: View {
 }
 
 struct SignInView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     @State private var code = ""
     @State private var pairId = ""

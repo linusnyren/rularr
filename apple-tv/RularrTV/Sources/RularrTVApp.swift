@@ -16,7 +16,7 @@ struct RularrTVApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Root()
+            ScaledRoot { Root() }
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
@@ -24,6 +24,7 @@ struct RularrTVApp: App {
 }
 
 struct Root: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
 
     var body: some View {
@@ -45,6 +46,7 @@ struct Root: View {
 
 /// The saved server didn't answer – keep the sign-in and offer to try again
 struct Unreachable: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let message: String
 
@@ -70,6 +72,7 @@ enum Theme {
 }
 
 struct MainView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     /// UI tests: -rularr.autoplay <item id> opens the player on that title right away
     @State private var autoplay: Item? = UserDefaults.standard.string(forKey: "rularr.autoplay").map { Item(Id: $0, Name: "", kind: "Movie") }

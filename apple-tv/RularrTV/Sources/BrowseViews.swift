@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Movies and series – own libraries and friends' shared ones
 struct LibraryView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     struct Lib: Hashable, Identifiable { var id: String; var name: String; var parentId: String; var type: String; var peer: String? }
     @State private var libs: [Lib] = []
@@ -85,6 +86,7 @@ struct LibraryView: View {
 
 /// Search: own library, friends' libraries and everything requestable (Seerr)
 struct SearchView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     /// UI tests: -rularr.searchQuery <text> starts with that search (typing into tvOS's search keyboard from a test
     /// isn't possible on every tvOS version)
@@ -136,6 +138,7 @@ struct SearchView: View {
 
 /// Seerr: popular, trending and upcoming – request with one click
 struct DiscoverView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     @State private var lists: [(String, [SeerrResult])] = []
     @State private var networks: [BrowseEntry] = []
@@ -186,6 +189,7 @@ struct DiscoverView: View {
 
 /// A requestable title (Seerr)
 struct SeerrDetailView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let type: String
     let tmdbId: Int
@@ -327,6 +331,7 @@ struct SeerrDetailView: View {
 
 /// An actor or director: what they're in, in the library and elsewhere
 struct PersonView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let name: String
     let tmdbId: String?
@@ -379,6 +384,7 @@ struct PersonView: View {
 }
 
 struct SettingsView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     private var appVersion: String {
         let i = Bundle.main.infoDictionary

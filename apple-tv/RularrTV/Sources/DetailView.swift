@@ -2,6 +2,7 @@ import SwiftUI
 
 /// A movie or series: backdrop, ratings, play, seasons/episodes, cast, similar
 struct DetailView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let item: Item
     @State private var full: Item?
@@ -168,6 +169,7 @@ struct DetailView: View {
 }
 
 struct RatingsView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let ratings: Ratings?
     let tmdb: Double?
 

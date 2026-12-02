@@ -10,13 +10,17 @@ enum UI {
     static let scale: CGFloat = 1
     #else
     static let isTV = false
-    /// From the screen's short side, so every model gets the same look: iPhone SE/mini ≈ 0.40, iPhone ≈ 0.42,
-    /// Pro Max ≈ 0.47, and anything iPad-sized (an iPad, an unfolded foldable) ≈ 0.62 – a 220-point TV poster becomes
-    /// 88–136 points. The short side doesn't change when the phone is turned, so nothing jumps on rotation.
-    static let scale: CGFloat = {
-        let b = UIScreen.main.bounds
-        return min(max(min(b.width, b.height) / 935, 0.38), 0.62)
-    }()
+    /// From the window's short side, so every model gets the same look: iPhone SE/mini ≈ 0.40, iPhone ≈ 0.42,
+    /// Pro Max ≈ 0.47, iPhone Duo folded ≈ 0.50, and anything iPad-sized (an iPad, iPhone Duo unfolded) ≈ 0.62 – a
+    /// 220-point TV poster becomes 88–136 points. The short side doesn't change when the phone is turned, so nothing
+    /// jumps on rotation. It follows the window, not the device: iPhone Duo swaps between its outer and inner display
+    /// while the app runs (and UIScreen.main can name the wrong one), iPad has Split View and Stage Manager.
+    /// ScaledRoot keeps it current; views redraw through the uiScale environment value.
+    static var scale: CGFloat = 0.42
+    static func scale(for size: CGSize) -> CGFloat {
+        guard size.width > 0, size.height > 0 else { return scale }
+        return (min(max(min(size.width, size.height) / 935, 0.38), 0.62) * 100).rounded() / 100
+    }
     #endif
     /// a TV measurement for this device
     static func s(_ v: CGFloat) -> CGFloat { (v * scale).rounded() }
@@ -63,6 +67,7 @@ extension View {
 /// A row of buttons: as is on the TV and wherever it fits; on a narrow phone it scrolls sideways instead of
 /// pushing the whole page wider than the screen
 struct FitRow<Content: View>: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     var spacing: CGFloat
     @ViewBuilder var content: Content
 
@@ -73,6 +78,40 @@ struct FitRow<Content: View>: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: spacing) { content }
             ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: spacing) { content } }
+        }
+        #endif
+    }
+}
+
+private struct UIScaleKey: EnvironmentKey { static let defaultValue: CGFloat = UI.scale }
+extension EnvironmentValues {
+    /// UI.scale as an environment value: every view that sizes itself with UI.s declares it, so a new window size
+    /// (folding iPhone Duo, resizing on iPad) redraws them in place – no rebuild, navigation and playback stay
+    var uiScale: CGFloat {
+        get { self[UIScaleKey.self] }
+        set { self[UIScaleKey.self] = newValue }
+    }
+}
+
+/// The app's root on iPhone/iPad: measures the window and keeps UI.scale in step with it
+struct ScaledRoot<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var scale = UI.scale
+
+    var body: some View {
+        #if os(tvOS)
+        content
+        #else
+        GeometryReader { geo in
+            // the whole window (safe area added back), so turning the phone doesn't change the short side
+            let window = CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+                                height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
+            content
+                .environment(\.uiScale, scale)
+                .onChange(of: window, initial: true) { _, size in
+                    let s = UI.scale(for: size)
+                    if s != UI.scale { UI.scale = s; scale = s }     // set the static first: the redraw reads it
+                }
         }
         #endif
     }

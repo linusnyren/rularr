@@ -105,6 +105,7 @@ final class RequestsFeed: ObservableObject {
 
 /// A row of request cards (hidden when there are none)
 struct RequestsRow: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     @StateObject private var feed = RequestsFeed()
 
@@ -122,6 +123,7 @@ struct RequestsRow: View {
 }
 
 struct RequestCard: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let request: MediaRequest
     var width: CGFloat = UI.s(220)
 
@@ -158,6 +160,7 @@ struct RequestCard: View {
 
 /// Status line + progress bar (card and title page)
 struct RequestStatus: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let request: MediaRequest
     var body: some View {
         VStack(alignment: .leading, spacing: UI.s(6)) {

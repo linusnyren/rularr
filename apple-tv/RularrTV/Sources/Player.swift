@@ -288,6 +288,7 @@ final class Playback: ObservableObject {
 
 /// Full-screen player
 struct PlayerScreen: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @StateObject private var holder = Holder()
@@ -313,6 +314,7 @@ struct PlayerScreen: View {
 
 /// Observes the playback (errors, track changes) for the player view
 private struct PlayerHost: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @ObservedObject var playback: Playback
     let close: () -> Void
 
@@ -336,6 +338,7 @@ private struct PlayerHost: View {
 /// iPhone/iPad: the player has no transport-bar menus, so the same audio/subtitle choices (every track in the file,
 /// picking one restarts the stream where you are) sit in a button over the picture – plus a way out.
 private struct TouchPlayerChrome: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @ObservedObject var playback: Playback
     let close: () -> Void
 

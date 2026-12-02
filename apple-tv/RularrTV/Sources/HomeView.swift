@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct HomeView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     @State private var resume: [Item] = []
     @State private var latest: [Item] = []
@@ -103,6 +104,7 @@ struct HomeServices: Decodable {
 
 /// Big banner: backdrop, logo (or title), facts, overview, Play/More info
 struct Hero: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let item: Item
     let play: (Item) -> Void

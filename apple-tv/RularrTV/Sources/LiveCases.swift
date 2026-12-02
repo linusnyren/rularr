@@ -4,6 +4,7 @@ import SwiftUI
 /// together cover as many formats as possible – video codec and HDR type, audio codec, subtitle format – and shows
 /// them as JSON for the test, which then plays each one (ScreensTests.testLive). Invisible otherwise.
 struct LiveCasesProbe: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     @State private var json = "loading"
 

@@ -35,6 +35,7 @@ enum AirDate {
 
 /// "Upcoming episodes" on Home – hidden when there are none (or no Sonarr)
 struct UpcomingRow: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     @State private var episodes: [UpcomingEpisode] = []
 
@@ -60,6 +61,7 @@ struct UpcomingRow: View {
 }
 
 struct UpcomingCard: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let ep: UpcomingEpisode
 
     var body: some View {
@@ -89,6 +91,7 @@ struct UpcomingCard: View {
 
 /// On a series' page: the next episode and seasons that are announced but not out yet
 struct SeriesUpcoming: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let tmdbId: String
     var inset: CGFloat = 90

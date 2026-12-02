@@ -125,6 +125,9 @@ jobs:
           - { name: "iOS latest · iPhone Pro", family: iPhone, tag: iphone, want: "Pro" }
           - { name: "iOS latest · iPhone Pro Max", family: iPhone, tag: iphone-promax, want: "Pro Max|Plus" }
           - { name: "iOS latest · iPad", family: iPad, tag: ipad, want: "Pro|Air|iPad" }
+          # the foldable: only where the runner's Xcode has its simulator (iOS 27.1 SDK) – skipped otherwise, never
+          # replaced by another phone
+          - { name: "iOS latest · iPhone Duo", family: iPhone, tag: iphone-duo, want: "Duo", strict: true }
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -148,7 +151,7 @@ jobs:
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8585/api/health && break; sleep 1; done
       - name: UI test
         run: |
-          UDID=$(xcrun simctl list devices available -j | FAMILY="${{ matrix.family }}" WANT="${{ matrix.want }}" python3 -c "
+          UDID=$(xcrun simctl list devices available -j | FAMILY="${{ matrix.family }}" WANT="${{ matrix.want }}" STRICT="${{ matrix.strict }}" python3 -c "
           import json, os, sys
           fam = os.environ['FAMILY']; d = json.load(sys.stdin)['devices']
           rts = sorted((k for k in d if 'iOS-' in k), key=lambda k: [int(x) for x in k.split('iOS-')[1].split('-')], reverse=True)
@@ -158,8 +161,10 @@ jobs:
               # plain 'Pro' must not pick a Pro Max
               dev = [v for v in devs if w in v[1]['name'] and (w != 'Pro' or 'Max' not in v[1]['name'])]
               if dev: break
+          if not dev and os.environ.get('STRICT') == 'true': sys.exit(0)
           dev = dev or devs
           print(dev[0][1]['udid']); print(dev[0][0], dev[0][1]['name'], file=sys.stderr)")
+          if [ -z "$UDID" ]; then echo "::notice::No ${{ matrix.want }} simulator with this runner's Xcode – skipped"; exit 0; fi
           echo "Simulator: $UDID"
           cd apple-tv
           set -o pipefail

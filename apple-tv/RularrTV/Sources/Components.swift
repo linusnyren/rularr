@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Remote image with a quiet placeholder
 struct RemoteImage: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let url: URL?
     var contentMode: ContentMode = .fill
 
@@ -17,6 +18,7 @@ struct RemoteImage: View {
 
 /// Poster card (2:3) – focusable, lifts like the system's own cards
 struct PosterCard: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let item: Item
     var width: CGFloat = UI.s(220)
@@ -45,6 +47,7 @@ struct PosterCard: View {
 
 /// Wide card for continue watching: plays right away
 struct WideCard: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let item: Item
     let play: (Item) -> Void
@@ -71,6 +74,7 @@ struct WideCard: View {
 }
 
 struct ProgressBar: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let value: Double
     var body: some View {
         GeometryReader { g in
@@ -85,6 +89,7 @@ struct ProgressBar: View {
 
 /// A titled horizontal row
 struct Row<Content: View>: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let title: String
     @ViewBuilder let content: () -> Content
 
@@ -105,6 +110,7 @@ struct Row<Content: View>: View {
 
 /// A Seerr title (requestable)
 struct SeerrCard: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let item: SeerrResult
     var width: CGFloat = UI.s(220)
 
@@ -163,6 +169,7 @@ extension View {
 /// Menu/Back on a page you've gone into always goes back one page. Left to the system, a press while the page has
 /// nothing focused yet (still loading) went to tvOS instead – and that leaves the app for the Home Screen.
 struct BackGoesBack: ViewModifier {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @Environment(\.dismiss) private var dismiss
     func body(content: Content) -> some View {
         content.onTVMenu { dismiss() }
@@ -178,6 +185,7 @@ func runtime(_ ticks: Int64?) -> String? {
 /// A choice in a row of options (library, sort, season). Plain system button so it stays legible with Liquid Glass
 /// (tvOS 26) and the older look (Apple TV HD, Apple TV 4K 1st generation); the chosen one gets an accent dot.
 struct Chip: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let title: String
     let selected: Bool
     let action: () -> Void
@@ -196,6 +204,7 @@ struct Chip: View {
 
 /// The title under a poster: far enough below that the focused (lifted, scaled) card never covers it
 struct CardTitle: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let text: String
     let width: CGFloat
     var body: some View {

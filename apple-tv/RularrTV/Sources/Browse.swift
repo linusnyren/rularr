@@ -24,6 +24,7 @@ enum Browse {
 
 /// A row of names to browse by (network, studio, genre)
 struct BrowseChips: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     let title: String
     let entries: [BrowseEntry]
     var kind = "x"
@@ -47,6 +48,7 @@ struct BrowseChips: View {
 
 /// Everything for one network/studio/genre – a poster grid that loads more as you scroll
 struct BrowseGridView: View {
+    @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
     let entry: BrowseEntry
     @State private var items: [SeerrResult] = []
