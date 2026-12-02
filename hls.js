@@ -39,7 +39,7 @@ function rewriteMaster(text, { appleTv, query, itemId }) {
       // the copied stream is killed and everything stalls. They tone-map HDR themselves: keep only the original.
       if (kept++ === 0) {
         if (subLine) out.push(subLine);
-        out.push(subLine && !/SUBTITLES=/.test(l) ? l + ',SUBTITLES="subs"' : l, lines[i + 1]);
+        out.push(peakBandwidth(subLine && !/SUBTITLES=/.test(l) ? l + ',SUBTITLES="subs"' : l), lines[i + 1]);
       }
       i++;
     } else if (l.startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES')) {
@@ -58,6 +58,21 @@ function rewriteMaster(text, { appleTv, query, itemId }) {
 }
 
 /**
+ * BANDWIDTH must be the stream's *peak* (HLS spec), but Jellyfin writes the file's average. A copied 4K remux
+ * peaks far above that (The Fellowship of the Ring: 36 Mbit/s on average, 60+ in a battle scene) – AVPlayer then
+ * reports "Segment exceeds specified bandwidth for variant" and stops, or drops the sound. Declare 3× the average
+ * as the peak; AVERAGE-BANDWIDTH keeps the real average.
+ */
+function peakBandwidth(line) {
+  const avg = Number((line.match(/AVERAGE-BANDWIDTH=(\d+)/) || [])[1] || (line.match(/[:,]BANDWIDTH=(\d+)/) || [])[1] || 0);
+  if (!avg) return line;
+  const peak = Math.min(avg * 3, 400e6);
+  let out = line.replace(/([:,])BANDWIDTH=\d+/, `$1BANDWIDTH=${Math.round(peak)}`);
+  if (!/AVERAGE-BANDWIDTH=/.test(out)) out = out.replace(/([:,]BANDWIDTH=\d+)/, `$1,AVERAGE-BANDWIDTH=${avg}`);
+  return out;
+}
+
+/**
  * HLS WebVTT segments: Jellyfin tags them with MPEGTS:900000 (10 s, meant for its old TS format), but the fMP4 video
  * starts at 0 (-copyts -start_at_zero). Players follow the tag → the text would come 10 s late.
  */
@@ -65,4 +80,4 @@ function fixVttTimestamps(text) {
   return text.replace(/X-TIMESTAMP-MAP=MPEGTS:\d+,LOCAL:([0-9:.]+)/, 'X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:$1');
 }
 
-module.exports = { rewriteMaster, fixVttTimestamps };
+module.exports = { rewriteMaster, fixVttTimestamps, peakBandwidth };
