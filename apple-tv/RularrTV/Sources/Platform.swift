@@ -10,8 +10,13 @@ enum UI {
     static let scale: CGFloat = 1
     #else
     static let isTV = false
-    /// iPad ≈ 60 % of the TV layout, iPhone ≈ 42 % (a 220-point TV poster becomes 132 / 92 points)
-    static let scale: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 0.6 : 0.42
+    /// From the screen's short side, so every model gets the same look: iPhone SE/mini ≈ 0.40, iPhone ≈ 0.42,
+    /// Pro Max ≈ 0.47, and anything iPad-sized (an iPad, an unfolded foldable) ≈ 0.62 – a 220-point TV poster becomes
+    /// 88–136 points. The short side doesn't change when the phone is turned, so nothing jumps on rotation.
+    static let scale: CGFloat = {
+        let b = UIScreen.main.bounds
+        return min(max(min(b.width, b.height) / 935, 0.38), 0.62)
+    }()
     #endif
     /// a TV measurement for this device
     static func s(_ v: CGFloat) -> CGFloat { (v * scale).rounded() }

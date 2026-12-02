@@ -120,8 +120,11 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - { name: "iOS latest · iPhone", family: iPhone, tag: iphone }
-          - { name: "iOS latest · iPad", family: iPad, tag: ipad }
+          # the smallest and the largest phone are where layouts break; WANT = name parts to prefer, in order
+          - { name: "iOS latest · iPhone small", family: iPhone, tag: iphone-small, want: "SE|mini|16e|17e" }
+          - { name: "iOS latest · iPhone Pro", family: iPhone, tag: iphone, want: "Pro" }
+          - { name: "iOS latest · iPhone Pro Max", family: iPhone, tag: iphone-promax, want: "Pro Max|Plus" }
+          - { name: "iOS latest · iPad", family: iPad, tag: ipad, want: "Pro|Air|iPad" }
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -145,11 +148,17 @@ jobs:
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8585/api/health && break; sleep 1; done
       - name: UI test
         run: |
-          UDID=$(xcrun simctl list devices available -j | FAMILY="${{ matrix.family }}" python3 -c "
+          UDID=$(xcrun simctl list devices available -j | FAMILY="${{ matrix.family }}" WANT="${{ matrix.want }}" python3 -c "
           import json, os, sys
           fam = os.environ['FAMILY']; d = json.load(sys.stdin)['devices']
           rts = sorted((k for k in d if 'iOS-' in k), key=lambda k: [int(x) for x in k.split('iOS-')[1].split('-')], reverse=True)
-          dev = [(k, x) for k in rts for x in d[k] if x['name'].startswith(fam) and ('Pro' in x['name'] or fam == 'iPad')]
+          devs = [(k, x) for k in rts for x in d[k] if x['name'].startswith(fam)]
+          dev = []
+          for w in os.environ['WANT'].split('|'):
+              # plain 'Pro' must not pick a Pro Max
+              dev = [v for v in devs if w in v[1]['name'] and (w != 'Pro' or 'Max' not in v[1]['name'])]
+              if dev: break
+          dev = dev or devs
           print(dev[0][1]['udid']); print(dev[0][0], dev[0][1]['name'], file=sys.stderr)")
           echo "Simulator: $UDID"
           cd apple-tv
