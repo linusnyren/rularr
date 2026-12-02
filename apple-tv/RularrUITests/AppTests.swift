@@ -73,7 +73,8 @@ final class AppTests: XCTestCase {
         sleep(2)
 
         // 5. the other tabs; Discover: a network page and back
-        for (t, name) in [("Library", "06-library"), ("Search", "07-search"), ("Discover", "08-discover"), ("Settings", "09-settings")] {
+        // Search last: on iOS 26 the tab bar folds into one button next to the search field while Search is open
+        for (t, name) in [("Library", "06-library"), ("Discover", "08-discover"), ("Settings", "09-settings"), ("Search", "07-search")] {
             let b = tab(t)
             XCTAssertTrue(b.waitForExistence(timeout: 10), "\(t) tab missing")
             b.tap(); sleep(3)
