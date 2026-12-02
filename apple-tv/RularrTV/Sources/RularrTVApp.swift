@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 @main
 struct RularrTVApp: App {
@@ -7,6 +8,10 @@ struct RularrTVApp: App {
     init() {
         // posters and backdrops: a roomy cache so rows don't reload while scrolling (tvOS may purge the disk part)
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 256 << 20)
+        #if os(iOS)
+        // a film plays with the ring/silent switch on, keeps playing in Picture in Picture and with the screen locked
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        #endif
     }
 
     var body: some Scene {
@@ -44,17 +49,17 @@ struct Unreachable: View {
     let message: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: UI.s(30)) {
             Brand()
             Text(L("Can't reach Rularr")).font(.title2.bold())
             Text(model.serverURL?.absoluteString ?? "").foregroundStyle(.secondary)
-            Text(message).foregroundStyle(.secondary).frame(maxWidth: 1100, alignment: .leading)
-            HStack(spacing: 30) {
+            Text(message).foregroundStyle(.secondary).frame(maxWidth: UI.s(1100), alignment: .leading)
+            HStack(spacing: UI.s(30)) {
                 Button(L("Try again")) { Task { await model.retry() } }
                 Button(L("Other server")) { Task { await model.forgetServer() } }
             }
         }
-        .padding(90)
+        .padding(UI.s(90))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
@@ -77,6 +82,9 @@ struct MainView: View {
             if model.seerr { Tab(L("Discover"), systemImage: "sparkles") { DiscoverView() } }
             Tab(L("Settings"), systemImage: "gearshape") { SettingsView() }
         }
+        #if os(iOS)
+        .tabViewStyle(.sidebarAdaptable)      // iPad: tab bar or sidebar; iPhone: the usual tab bar
+        #endif
         .fullScreenCover(item: $autoplay) { PlayerScreen(item: $0) }
     }
 }

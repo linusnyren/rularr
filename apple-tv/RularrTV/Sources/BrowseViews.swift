@@ -17,27 +17,28 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
+                VStack(alignment: .leading, spacing: UI.s(30)) {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 20) {
+                        HStack(spacing: UI.s(20)) {
                             ForEach(libs) { l in
                                 Chip(title: l.name, selected: current == l) { current = l; Task { await load() } }
                             }
-                            Divider().frame(height: 40)
+                            Divider().frame(height: UI.s(40))
                             ForEach(sorts, id: \.0) { s in
                                 Chip(title: L(s.1), selected: sort == s.0) { sort = s.0; Task { await load() } }
                             }
                         }
-                        .padding(.horizontal, 90).padding(.vertical, 20)
+                        .padding(.horizontal, UI.s(90)).padding(.vertical, UI.s(20))
                     }
                     if loading && items.isEmpty { ProgressView().frame(maxWidth: .infinity) }
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 50), count: 6), spacing: 60) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: UI.s(240), maximum: UI.s(240)), spacing: UI.s(50))],   // as many as fit: 6 on the TV
+                          spacing: UI.s(60)) {
                         ForEach(items) { it in
                             // big libraries load a page at a time – the next one when the last row comes into view
                             PosterCard(item: it).onAppear { if it.id == items.last?.id, items.count < total { Task { await load(more: true) } } }
                         }
                     }
-                    .padding(.horizontal, 90)
+                    .padding(.horizontal, UI.s(90))
                 }
             }
             .rularrDestinations()
@@ -96,17 +97,17 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: UI.s(10)) {
                     if !mine.isEmpty { Row(title: L("In the library")) { ForEach(mine) { PosterCard(item: $0) } } }
                     ForEach(friends, id: \.0.id) { p, items in Row(title: L("At %@", p.name)) { ForEach(items) { PosterCard(item: $0) } } }
                     if !requestable.isEmpty { Row(title: L("Available to request")) { ForEach(requestable) { SeerrCard(item: $0) } } }
                     if query.count < 2 {
                         Label(L(model.seerr ? "Search your library, your friends' libraries and everything you can request."
                                             : "Search your library and your friends' libraries."), systemImage: "magnifyingglass")
-                            .foregroundStyle(.secondary).padding(90)
+                            .foregroundStyle(.secondary).padding(UI.s(90))
                     }
                     if query.count > 1 && mine.isEmpty && requestable.isEmpty && friends.isEmpty {
-                        Text(L("No results.")).foregroundStyle(.secondary).padding(90)
+                        Text(L("No results.")).foregroundStyle(.secondary).padding(UI.s(90))
                     }
                 }
             }
@@ -145,7 +146,7 @@ struct DiscoverView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: UI.s(10)) {
                     RequestsRow()
                     ForEach(lists.prefix(3), id: \.0) { title, items in Row(title: L(title)) { ForEach(items) { SeerrCard(item: $0) } } }
                     if !networks.isEmpty { BrowseChips(title: L("Series by network"), entries: networks, kind: "network") }
@@ -154,7 +155,7 @@ struct DiscoverView: View {
                     if !movieGenres.isEmpty { BrowseChips(title: L("Film genres"), entries: movieGenres, kind: "moviegenre") }
                     if !tvGenres.isEmpty { BrowseChips(title: L("Series genres"), entries: tvGenres, kind: "tvgenre") }
                 }
-                .padding(.vertical, 40)
+                .padding(.vertical, UI.s(40))
             }
             .rularrDestinations()
         }
@@ -203,17 +204,17 @@ struct SeerrDetailView: View {
             RemoteImage(url: API.tmdb(d["backdropPath"] as? String, size: "original")).ignoresSafeArea()
             LinearGradient(colors: [Theme.background, Theme.background.opacity(0.6), .clear], startPoint: .bottom, endPoint: .top).ignoresSafeArea()
             LinearGradient(colors: [Theme.background.opacity(0.9), .clear], startPoint: .leading, endPoint: .center).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 20) {
-                Text((d["title"] ?? d["name"]) as? String ?? "").font(.system(size: 60, weight: .bold))
+            VStack(alignment: .leading, spacing: UI.s(20)) {
+                Text((d["title"] ?? d["name"]) as? String ?? "").font(.system(size: UI.s(60), weight: .bold))
                 Text(facts).foregroundStyle(.secondary)
                 RatingsView(ratings: ratings, tmdb: d["voteAverage"] as? Double)
-                Text(d["overview"] as? String ?? "").lineLimit(5).frame(width: 1000, alignment: .leading)
+                Text(d["overview"] as? String ?? "").lineLimit(5).frame(maxWidth: UI.s(1000), alignment: .leading)
                 if let r = myRequest, r.phase != .ready {
-                    RequestStatus(request: r).frame(width: 520)
+                    RequestStatus(request: r).frame(width: UI.s(520))
                 }
                 if type == "tv", libraryItem == nil, !requestableSeasons.isEmpty, (status ?? 0) < 5 { seasonPicker }
                 if type == "tv" { SeriesUpcoming(tmdbId: String(tmdbId), inset: 0) }
-                HStack(spacing: 24) {
+                HStack(spacing: UI.s(24)) {
                     if let it = libraryItem {
                         // it's in the library: play it right here instead of hunting for it
                         Button { playing = it } label: { Label(it.resumeTicks > 0 ? L("Resume") : L("Play"), systemImage: "play.fill") }
@@ -230,7 +231,7 @@ struct SeerrDetailView: View {
                 }
                 if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
             }
-            .padding(90)
+            .padding(UI.s(90))
         }
         .task { await load() }
         .task { await followRequest() }
@@ -273,7 +274,7 @@ struct SeerrDetailView: View {
         let seasons = requestableSeasons
         let all = !seasons.isEmpty && pickedSeasons.count == seasons.count
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 18) {
+            HStack(spacing: UI.s(18)) {
                 if seasons.count > 1 {
                     Chip(title: L("All seasons"), selected: all) {
                         pickedSeasons = all ? [] : Set(seasons.map(\.number))
@@ -285,9 +286,9 @@ struct SeerrDetailView: View {
                     }
                 }
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, UI.s(12))
         }
-        .frame(maxWidth: 1400, alignment: .leading)
+        .frame(maxWidth: UI.s(1400), alignment: .leading)
     }
 
     private var facts: String {
@@ -336,15 +337,15 @@ struct PersonView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                HStack(alignment: .top, spacing: 50) {
-                    RemoteImage(url: photo).frame(width: 300, height: 450).clipShape(RoundedRectangle(cornerRadius: 16))
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(name).font(.system(size: 56, weight: .bold))
-                        Text(bio).lineLimit(9).foregroundStyle(.secondary).frame(width: 1100, alignment: .leading)
+            VStack(alignment: .leading, spacing: UI.s(30)) {
+                HStack(alignment: .top, spacing: UI.s(50)) {
+                    RemoteImage(url: photo).frame(width: UI.s(300), height: UI.s(450)).clipShape(RoundedRectangle(cornerRadius: UI.s(16)))
+                    VStack(alignment: .leading, spacing: UI.s(16)) {
+                        Text(name).font(.system(size: UI.s(56), weight: .bold))
+                        Text(bio).lineLimit(9).foregroundStyle(.secondary).frame(maxWidth: UI.s(1100), alignment: .leading)
                     }
                 }
-                .padding(.horizontal, 90).padding(.top, 60)
+                .padding(.horizontal, UI.s(90)).padding(.top, UI.s(60))
                 if !inLibrary.isEmpty { Row(title: L("In your library")) { ForEach(inLibrary) { PosterCard(item: $0) } } }
                 if !known.isEmpty { Row(title: L("Known for")) { ForEach(known) { SeerrCard(item: $0) } } }
             }
@@ -385,21 +386,21 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 40) {
+        VStack(alignment: .leading, spacing: UI.s(40)) {
             Brand()
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: UI.s(12)) {
                 Text(L("Signed in as %@", model.me?.name ?? "")).font(.title3)
                 Text(model.serverURL?.absoluteString ?? "").foregroundStyle(.secondary)
                 if !model.peers.isEmpty { Text(L("Friends' libraries: %@", model.peers.map(\.name).joined(separator: ", "))).foregroundStyle(.secondary) }
             }
             Text(L("Settings for the server and the whole stack are in Rularr on your phone or computer.")).foregroundStyle(.secondary)
             Text(L("Rularr for Apple TV %@", appVersion)).font(.caption).foregroundStyle(.tertiary)
-            HStack(spacing: 30) {
+            HStack(spacing: UI.s(30)) {
                 Button(L("Sign out")) { Task { await model.signOut() } }
                 Button(L("Other server")) { Task { await model.forgetServer() } }
             }
         }
-        .padding(90)
+        .padding(UI.s(90))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

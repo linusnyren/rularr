@@ -14,7 +14,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: UI.s(10)) {
                     if let hero = resume.first ?? latest.first { Hero(item: hero, play: { playing = $0 }) }
                     if !resume.isEmpty {
                         Row(title: L("Continue watching")) { ForEach(resume) { WideCard(item: $0, play: { playing = $0 }) } }
@@ -34,17 +34,17 @@ struct HomeView: View {
                         Row(title: row.title) {
                             ForEach(items) { SeerrCard(item: $0) }
                             NavigationLink(value: Route.browse(BrowseEntry(name: row.name, path: row.path, mediaType: row.mediaType))) {
-                                VStack(spacing: 14) {
-                                    Image(systemName: "square.grid.3x3").font(.system(size: 44))
+                                VStack(spacing: UI.s(14)) {
+                                    Image(systemName: "square.grid.3x3").font(.system(size: UI.s(44)))
                                     Text(L("See all")).font(.headline)
                                 }
-                                .frame(width: 220, height: 330)
+                                .frame(width: UI.s(220), height: UI.s(330))
                             }
-                            .buttonStyle(.card)
+                            .cardButton()
                         }
                     }
                 }
-                .padding(.bottom, 80)
+                .padding(.bottom, UI.s(80))
             }
             .ignoresSafeArea()          // the banner runs edge to edge; rows pad themselves
             .rularrDestinations()
@@ -109,35 +109,35 @@ struct Hero: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            RemoteImage(url: model.api?.backdrop(item)).frame(height: 820).clipped()
+            RemoteImage(url: model.api?.backdrop(item)).frame(height: UI.s(820)).clipped()
             LinearGradient(colors: [Theme.background, Theme.background.opacity(0.35), .clear], startPoint: .bottom, endPoint: .center)
             LinearGradient(colors: [Theme.background.opacity(0.75), .clear], startPoint: .leading, endPoint: .center)
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: UI.s(18)) {
                 Text(item.resumeTicks > 0 ? L("CONTINUE WATCHING") : L("NEW IN THE LIBRARY"))
                     .font(.caption.bold()).tracking(3).foregroundStyle(Theme.accent)
                 if let logo = model.api?.logo(item) {
                     AsyncImage(url: logo) { phase in
                         if case .success(let img) = phase { img.resizable().aspectRatio(contentMode: .fit) }
-                        else { Text(item.displayTitle).font(.system(size: 64, weight: .bold)) }
+                        else { Text(item.displayTitle).font(.system(size: UI.s(64), weight: .bold)) }
                     }
-                    .frame(maxWidth: 700, maxHeight: 200, alignment: .leading)
+                    .frame(maxWidth: UI.s(700), maxHeight: UI.s(200), alignment: .leading)
                 } else {
-                    Text(item.displayTitle).font(.system(size: 64, weight: .bold))
+                    Text(item.displayTitle).font(.system(size: UI.s(64), weight: .bold))
                 }
                 Text(facts).foregroundStyle(.secondary)
-                if let o = item.Overview { Text(o).lineLimit(3).frame(width: 900, alignment: .leading) }
-                HStack(spacing: 24) {
+                if let o = item.Overview { Text(o).lineLimit(3).frame(maxWidth: UI.s(900), alignment: .leading) }
+                HStack(spacing: UI.s(24)) {
                     Button { play(item) } label: { Label(item.resumeTicks > 0 ? L("Resume") : L("Play"), systemImage: "play.fill") }
                         .accessibilityIdentifier("hero-play")
                     NavigationLink(value: Route.item(item)) { Label(L("More info"), systemImage: "info.circle") }
                         .accessibilityIdentifier("hero-info")
                 }
             }
-            .padding(.horizontal, 90).padding(.bottom, 60)
+            .padding(.horizontal, UI.s(90)).padding(.bottom, UI.s(60))
         }
-        .frame(height: 820)
+        .frame(height: UI.s(820))
         // up from a card far to the right in the first row lands here too (the buttons sit on the left)
-        .focusSection()
+        .tvFocusSection()
     }
 
     private var facts: String {

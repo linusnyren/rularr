@@ -29,18 +29,18 @@ struct BrowseChips: View {
     var kind = "x"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(title).font(.title3.bold()).padding(.leading, 90)
+        VStack(alignment: .leading, spacing: UI.s(18)) {
+            Text(title).font(.title3.bold()).padding(.leading, UI.s(90))
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 24) {
+                LazyHStack(spacing: UI.s(24)) {
                     ForEach(Array(entries.enumerated()), id: \.1.id) { n, e in
-                        NavigationLink(value: Route.browse(e)) { Text(e.name).padding(.horizontal, 12) }
+                        NavigationLink(value: Route.browse(e)) { Text(e.name).padding(.horizontal, UI.s(12)) }
                             .accessibilityIdentifier("browse-\(kind)-\(n)")
                     }
                 }
-                .padding(.horizontal, 90).padding(.vertical, 24)
+                .padding(.horizontal, UI.s(90)).padding(.vertical, UI.s(24))
             }
-            .focusSection()
+            .tvFocusSection()
         }
     }
 }
@@ -56,18 +56,19 @@ struct BrowseGridView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                Text(entry.name).font(.system(size: 52, weight: .bold)).padding(.horizontal, 90).padding(.top, 40)
+            VStack(alignment: .leading, spacing: UI.s(30)) {
+                Text(entry.name).font(.system(size: UI.s(52), weight: .bold)).padding(.horizontal, UI.s(90)).padding(.top, UI.s(40))
                 // something focusable while there are no posters yet: with nothing focused, Menu went to tvOS (and
                 // left the app) instead of back to Discover
-                if items.isEmpty && (loading || page == 0) { ProgressView().frame(maxWidth: .infinity).focusable() }
-                if items.isEmpty && !loading && page > 0 { Text(L("Nothing here right now.")).foregroundStyle(.secondary).padding(.horizontal, 90).focusable() }
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 50), count: 6), spacing: 40) {
+                if items.isEmpty && (loading || page == 0) { ProgressView().frame(maxWidth: .infinity).tvFocusable() }
+                if items.isEmpty && !loading && page > 0 { Text(L("Nothing here right now.")).foregroundStyle(.secondary).padding(.horizontal, UI.s(90)).tvFocusable() }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: UI.s(240), maximum: UI.s(240)), spacing: UI.s(50))],   // as many as fit: 6 on the TV
+                          spacing: UI.s(40)) {
                     ForEach(items) { it in
                         SeerrCard(item: it).onAppear { if it.id == items.last?.id { Task { await loadMore() } } }
                     }
                 }
-                .padding(.horizontal, 90)
+                .padding(.horizontal, UI.s(90))
             }
         }
         .task { if items.isEmpty { await loadMore() } }

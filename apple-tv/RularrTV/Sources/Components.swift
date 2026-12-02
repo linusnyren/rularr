@@ -19,7 +19,7 @@ struct RemoteImage: View {
 struct PosterCard: View {
     @EnvironmentObject var model: AppModel
     let item: Item
-    var width: CGFloat = 220
+    var width: CGFloat = UI.s(220)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,15 +27,15 @@ struct PosterCard: View {
             ZStack(alignment: .bottomLeading) {
                 RemoteImage(url: model.api?.poster(item))
                     .frame(width: width, height: width * 1.5)
-                if item.progress > 0 && item.progress < 0.97 { ProgressBar(value: item.progress).padding(8) }
+                if item.progress > 0 && item.progress < 0.97 { ProgressBar(value: item.progress).padding(UI.s(8)) }
                 if item.UserData?.Played == true {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).padding(10)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).padding(UI.s(10))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
             }
             .frame(width: width, height: width * 1.5)
         }
-        .buttonStyle(.card)
+        .cardButton()
         .accessibilityLabel(item.displayTitle)
         .accessibilityIdentifier("poster-\(item.Id)")
         CardTitle(text: item.displayTitle, width: width)
@@ -52,20 +52,20 @@ struct WideCard: View {
     var body: some View {
         Button { play(item) } label: {
             ZStack(alignment: .bottomLeading) {
-                RemoteImage(url: model.api?.thumb(item)).frame(width: 440, height: 248)
+                RemoteImage(url: model.api?.thumb(item)).frame(width: UI.s(440), height: UI.s(248))
                 LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: UI.s(4)) {
                     Text(item.displayTitle).font(.headline).lineLimit(1)
                     if item.isEpisode {
                         Text("S\(item.ParentIndexNumber ?? 0):E\(item.IndexNumber ?? 0) · \(item.Name)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     if item.progress > 0 { ProgressBar(value: item.progress) }
                 }
-                .padding(14)
+                .padding(UI.s(14))
             }
-            .frame(width: 440, height: 248)
+            .frame(width: UI.s(440), height: UI.s(248))
         }
-        .buttonStyle(.card)
+        .cardButton()
         .accessibilityIdentifier("wide-\(item.Id)")
     }
 }
@@ -79,7 +79,7 @@ struct ProgressBar: View {
                 Capsule().fill(Theme.accent).frame(width: g.size.width * max(0, min(1, value)))
             }
         }
-        .frame(height: 6)
+        .frame(height: UI.s(6))
     }
 }
 
@@ -89,16 +89,16 @@ struct Row<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(title).font(.title3.bold()).padding(.leading, 90)
+        VStack(alignment: .leading, spacing: UI.s(18)) {
+            Text(title).font(.title3.bold()).padding(.leading, UI.s(90))
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 40) { content() }
-                    .padding(.horizontal, 90)
-                    .padding(.vertical, 30)
+                LazyHStack(spacing: UI.s(40)) { content() }
+                    .padding(.horizontal, UI.s(90))
+                    .padding(.vertical, UI.s(30))
             }
             // the whole row is one target for up/down: from any card you reach the row above or below, even when
             // there's no card straight above (a shorter row, or a long row scrolled far to the right)
-            .focusSection()
+            .tvFocusSection()
         }
     }
 }
@@ -106,7 +106,7 @@ struct Row<Content: View>: View {
 /// A Seerr title (requestable)
 struct SeerrCard: View {
     let item: SeerrResult
-    var width: CGFloat = 220
+    var width: CGFloat = UI.s(220)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -114,20 +114,20 @@ struct SeerrCard: View {
             ZStack(alignment: .topLeading) {
                 if item.posterPath == nil {
                     // no poster: show the title instead of an empty card
-                    Text(item.displayTitle).font(.headline).multilineTextAlignment(.center).padding(16)
+                    Text(item.displayTitle).font(.headline).multilineTextAlignment(.center).padding(UI.s(16))
                         .frame(width: width, height: width * 1.5).background(Color.white.opacity(0.08))
                 } else {
                     RemoteImage(url: API.tmdb(item.posterPath)).frame(width: width, height: width * 1.5)
                 }
                 if let s = item.mediaInfo?.status, s >= 2 {
                     Text(s >= 5 ? L("Available") : L("Requested")).font(.caption2.bold())
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(s >= 5 ? Color.green : Theme.accent, in: Capsule()).foregroundStyle(.black).padding(10)
+                        .padding(.horizontal, UI.s(10)).padding(.vertical, UI.s(4))
+                        .background(s >= 5 ? Color.green : Theme.accent, in: Capsule()).foregroundStyle(.black).padding(UI.s(10))
                 }
             }
             .frame(width: width, height: width * 1.5)
         }
-        .buttonStyle(.card)
+        .cardButton()
         .accessibilityLabel(item.displayTitle)
         .accessibilityIdentifier("seerr-\(item.id)")
         CardTitle(text: item.displayTitle, width: width)
@@ -165,7 +165,7 @@ extension View {
 struct BackGoesBack: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     func body(content: Content) -> some View {
-        content.onExitCommand { dismiss() }
+        content.onTVMenu { dismiss() }
     }
 }
 
@@ -184,8 +184,8 @@ struct Chip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                if selected { Circle().fill(Theme.accent).frame(width: 12, height: 12) }
+            HStack(spacing: UI.s(12)) {
+                if selected { Circle().fill(Theme.accent).frame(width: UI.s(12), height: UI.s(12)) }
                 Text(title)
             }
         }

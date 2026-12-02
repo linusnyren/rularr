@@ -41,7 +41,7 @@ struct UpcomingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if episodes.isEmpty {
-                Color.clear.frame(height: 1)
+                Color.clear.frame(height: UI.s(1))
             } else {
                 Row(title: L("Upcoming episodes")) { ForEach(episodes) { UpcomingCard(ep: $0) } }
             }
@@ -64,22 +64,22 @@ struct UpcomingCard: View {
 
     var body: some View {
         let card = ZStack(alignment: .bottomLeading) {
-            RemoteImage(url: (ep.fanart ?? ep.poster).flatMap(URL.init(string:))).frame(width: 440, height: 248)
+            RemoteImage(url: (ep.fanart ?? ep.poster).flatMap(URL.init(string:))).frame(width: UI.s(440), height: UI.s(248))
             LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: UI.s(4)) {
                 Text(ep.seriesTitle ?? "").font(.headline).lineLimit(1)
                 Text("S\(ep.season):E\(ep.episode)\(ep.title.map { " · \($0)" } ?? "")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Label(AirDate.text(ep.airDate), systemImage: "calendar").font(.caption.bold()).foregroundStyle(Theme.accent)
             }
-            .padding(14)
+            .padding(UI.s(14))
         }
-        .frame(width: 440, height: 248)
+        .frame(width: UI.s(440), height: UI.s(248))
         Group {
             if let tmdb = ep.tmdbId {
                 // the series' page: plays it if it's in the library, shows what's coming
-                NavigationLink(value: Route.seerr("tv", tmdb)) { card }.buttonStyle(.card)
+                NavigationLink(value: Route.seerr("tv", tmdb)) { card }.cardButton()
             } else {
-                Button {} label: { card }.buttonStyle(.card)
+                Button {} label: { card }.cardButton()
             }
         }
         .accessibilityLabel("\(ep.seriesTitle ?? ""), S\(ep.season)E\(ep.episode), \(AirDate.text(ep.airDate))")
@@ -95,11 +95,11 @@ struct SeriesUpcoming: View {
     @State private var lines: [(String, String)] = []    // (what, when)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: UI.s(14)) {
             if !lines.isEmpty {
                 Text(L("Coming up")).font(.title3.bold())
                 ForEach(lines, id: \.0) { what, when in
-                    HStack(spacing: 14) {
+                    HStack(spacing: UI.s(14)) {
                         Image(systemName: "calendar").foregroundStyle(Theme.accent)
                         Text(what)
                         Text(when).foregroundStyle(.secondary)

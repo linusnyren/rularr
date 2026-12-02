@@ -319,15 +319,71 @@ private struct PlayerHost: View {
     var body: some View {
         PlayerController(playback: playback, version: playback.tracksVersion).ignoresSafeArea()
         if Playback.probing {
-            Text(playback.probe).font(.caption2).padding(8).background(.black.opacity(0.7))
+            Text(playback.probe).font(.caption2).padding(UI.s(8)).background(.black.opacity(0.7))
                 .accessibilityIdentifier("playback-probe")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         if let e = playback.error {
-            VStack(spacing: 20) { Text(L("Couldn't play")).font(.title2.bold()); Text(e).foregroundStyle(.secondary); Button(L("Close"), action: close) }
+            VStack(spacing: UI.s(20)) { Text(L("Couldn't play")).font(.title2.bold()); Text(e).foregroundStyle(.secondary); Button(L("Close"), action: close) }
+        }
+        #if !os(tvOS)
+        TouchPlayerChrome(playback: playback, close: close)
+        #endif
+    }
+}
+
+#if !os(tvOS)
+/// iPhone/iPad: the player has no transport-bar menus, so the same audio/subtitle choices (every track in the file,
+/// picking one restarts the stream where you are) sit in a button over the picture – plus a way out.
+private struct TouchPlayerChrome: View {
+    @ObservedObject var playback: Playback
+    let close: () -> Void
+
+    var body: some View {
+        VStack {
+            HStack {
+                Button(action: close) { Image(systemName: "xmark").font(.headline).padding(12) }
+                    .accessibilityLabel(L("Close"))
+                Spacer()
+                if playback.audioStreams.count > 1 || !playback.subtitleStreams.isEmpty {
+                    Menu {
+                        if playback.audioStreams.count > 1 {
+                            Section(L("Audio")) {
+                                ForEach(playback.audioStreams, id: \.Index) { a in
+                                    Button { if a.Index != playback.currentAudio { Task { await playback.switchTracks(audio: a.Index, subtitle: playback.currentSubtitle) } } } label: {
+                                        if a.Index == playback.currentAudio { Label(a.DisplayTitle ?? a.Language ?? "\(a.Index)", systemImage: "checkmark") }
+                                        else { Text(a.DisplayTitle ?? a.Language ?? "\(a.Index)") }
+                                    }
+                                }
+                            }
+                        }
+                        if !playback.subtitleStreams.isEmpty {
+                            Section(L("Subtitles")) {
+                                Button { if playback.currentSubtitle != nil { Task { await playback.switchTracks(audio: playback.currentAudio, subtitle: nil) } } } label: {
+                                    if playback.currentSubtitle == nil { Label(L("Off"), systemImage: "checkmark") } else { Text(L("Off")) }
+                                }
+                                ForEach(playback.subtitleStreams, id: \.Index) { s in
+                                    let name = s.DisplayTitle ?? s.Language ?? "\(s.Index)"
+                                    let title = s.isImageSubtitle ? L("%@ (burned in)", name) : name
+                                    Button { if s.Index != playback.currentSubtitle { Task { await playback.switchTracks(audio: playback.currentAudio, subtitle: s.Index) } } } label: {
+                                        if s.Index == playback.currentSubtitle { Label(title, systemImage: "checkmark") } else { Text(title) }
+                                    }
+                                }
+                            }
+                        }
+                    } label: { Image(systemName: "captions.bubble").font(.headline).padding(12) }
+                    .accessibilityLabel(L("Audio and subtitles"))
+                }
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .background(.black.opacity(0.001))
+            .padding(.horizontal, 8)
+            Spacer()
         }
     }
 }
+#endif
 
 struct PlayerController: UIViewControllerRepresentable {
     let playback: Playback
@@ -336,14 +392,21 @@ struct PlayerController: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
         vc.player = playback.player
+        #if os(tvOS)
         // "Match content": the TV switches to the film's frame rate and dynamic range (if the user turned it on)
         vc.appliesPreferredDisplayCriteriaAutomatically = true
         vc.transportBarCustomMenuItems = menus()
+        #else
+        vc.allowsPictureInPicturePlayback = true
+        vc.canStartPictureInPictureAutomaticallyFromInline = true
+        #endif
         return vc
     }
 
     func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
+        #if os(tvOS)
         vc.transportBarCustomMenuItems = menus()
+        #endif
     }
 
     /// Every audio track and subtitle in the file – also the ones that aren't in the current stream (Jellyfin sends one

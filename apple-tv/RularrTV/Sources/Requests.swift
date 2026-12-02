@@ -112,7 +112,7 @@ struct RequestsRow: View {
         // always a view to hang the task on – an empty Group never appears, so it would never load anything
         VStack(alignment: .leading, spacing: 0) {
             if feed.items.isEmpty {
-                Color.clear.frame(height: 1)
+                Color.clear.frame(height: UI.s(1))
             } else {
                 Row(title: L("Your requests")) { ForEach(feed.items) { RequestCard(request: $0) } }
             }
@@ -123,7 +123,7 @@ struct RequestsRow: View {
 
 struct RequestCard: View {
     let request: MediaRequest
-    var width: CGFloat = 220
+    var width: CGFloat = UI.s(220)
 
     private var route: Route {
         if request.phase == .ready, let id = request.media.jellyfinMediaId {
@@ -137,18 +137,18 @@ struct RequestCard: View {
         NavigationLink(value: route) {
             ZStack(alignment: .bottom) {
                 if request.posterPath == nil {
-                    Text(request.displayTitle).font(.headline).multilineTextAlignment(.center).padding(16)
+                    Text(request.displayTitle).font(.headline).multilineTextAlignment(.center).padding(UI.s(16))
                         .frame(width: width, height: width * 1.5).background(Color.white.opacity(0.08))
                 } else {
                     RemoteImage(url: API.tmdb(request.posterPath)).frame(width: width, height: width * 1.5)
                 }
-                RequestStatus(request: request).padding(10)
+                RequestStatus(request: request).padding(UI.s(10))
                     .frame(maxWidth: .infinity)
                     .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
             }
             .frame(width: width, height: width * 1.5)
         }
-        .buttonStyle(.card)
+        .cardButton()
         .accessibilityLabel("\(request.displayTitle), \(request.statusText)")
         .accessibilityIdentifier("request-\(request.id)")
         CardTitle(text: request.displayTitle, width: width)
@@ -160,9 +160,9 @@ struct RequestCard: View {
 struct RequestStatus: View {
     let request: MediaRequest
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Circle().fill(color).frame(width: 10, height: 10)
+        VStack(alignment: .leading, spacing: UI.s(6)) {
+            HStack(spacing: UI.s(8)) {
+                Circle().fill(color).frame(width: UI.s(10), height: UI.s(10))
                 Text(request.statusText).font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
             }

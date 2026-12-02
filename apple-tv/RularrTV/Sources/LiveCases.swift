@@ -10,7 +10,7 @@ struct LiveCasesProbe: View {
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "rularr.liveCases") }
 
     var body: some View {
-        Text(json).font(.system(size: 9)).lineLimit(1)
+        Text(json).font(.system(size: UI.s(9))).lineLimit(1)
             .accessibilityIdentifier("live-cases")
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .task(id: "\(model.checking)|\(model.me?.userId ?? "")") { await pick() }

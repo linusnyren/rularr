@@ -111,3 +111,70 @@ jobs:
         with:
           name: apple-tv-screenshots-${{ matrix.tag }}
           path: shots/
+  # Rularr for iPhone and iPad: the same code (apple-tv/RularrTV/Sources) built for iOS, walked through on an iPhone and
+  # an iPad simulator against the mock server – sign in with a password, the tabs, a title, playback, a network page
+  ios:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { name: "iOS latest · iPhone", family: iPhone, tag: iphone }
+          - { name: "iOS latest · iPad", family: iPad, tag: ipad }
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$X" && xcodebuild -version
+          xcrun simctl list runtimes | grep iOS
+      - name: Generate Xcode project
+        run: brew install xcodegen && cd apple-tv && xcodegen
+      - name: Build for the iOS simulator
+        run: |
+          cd apple-tv
+          xcodebuild -project RularrTV.xcodeproj -scheme Rularr -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | xcbeautify || exit ${PIPESTATUS[0]}
+      - name: Mock Rularr server
+        run: |
+          nohup node apple-tv/ci/mock-server.js 8585 > mock.log 2>&1 &
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:8585/api/health && break; sleep 1; done
+      - name: UI test
+        run: |
+          UDID=$(xcrun simctl list devices available -j | FAMILY="${{ matrix.family }}" python3 -c "
+          import json, os, sys
+          fam = os.environ['FAMILY']; d = json.load(sys.stdin)['devices']
+          rts = sorted((k for k in d if 'iOS-' in k), key=lambda k: [int(x) for x in k.split('iOS-')[1].split('-')], reverse=True)
+          dev = [(k, x) for k in rts for x in d[k] if x['name'].startswith(fam) and ('Pro' in x['name'] or fam == 'iPad')]
+          print(dev[0][1]['udid']); print(dev[0][0], dev[0][1]['name'], file=sys.stderr)")
+          echo "Simulator: $UDID"
+          cd apple-tv
+          set -o pipefail
+          xcodebuild test -project RularrTV.xcodeproj -scheme Rularr -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build -resultBundlePath ../ui.xcresult | xcbeautify
+      - name: Screenshots from the UI test
+        if: always()
+        run: |
+          mkdir -p shots raw
+          xcrun xcresulttool export attachments --path ui.xcresult --output-path raw || true
+          python3 - <<'PY'
+          import json, os, re, shutil
+          try: m = json.load(open('raw/manifest.json'))
+          except Exception: m = []
+          for test in m:
+              for a in test.get('attachments', []):
+                  name = (a.get('suggestedHumanReadableName') or '').split('_0_')[0]
+                  if re.match(r'^(\d\d[a-z]?|c)-[\w.\[\]-]+$', name) and a['exportedFileName'].endswith('.png'):
+                      shutil.copy(os.path.join('raw', a['exportedFileName']), os.path.join('shots', name + '.png'))
+          print(sorted(os.listdir('shots')))
+          PY
+          cp mock.log shots/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots-${{ matrix.tag }}
+          path: shots/

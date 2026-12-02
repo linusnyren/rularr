@@ -20,26 +20,26 @@ struct SetupView: View {
     }
 
     private var findServer: some View {
-        VStack(alignment: .leading, spacing: 36) {
+        VStack(alignment: .leading, spacing: UI.s(36)) {
             Brand()
             Text(L("Choose your Rularr server")).font(.title2.bold())
             if discovery.servers.isEmpty {
-                HStack(spacing: 16) { ProgressView(); Text(L("Looking for Rularr on your network…")).foregroundStyle(.secondary) }
+                HStack(spacing: UI.s(16)) { ProgressView(); Text(L("Looking for Rularr on your network…")).foregroundStyle(.secondary) }
             }
             ForEach(discovery.servers) { s in
                 Button { model.use(server: s.url) } label: {
                     HStack { Image(systemName: "server.rack"); Text(s.name).bold(); Spacer(); Text(s.url.host ?? "").foregroundStyle(.secondary) }
-                        .frame(width: 900)
+                        .frame(width: UI.s(900))
                 }
             }
-            HStack(spacing: 20) {
+            HStack(spacing: UI.s(20)) {
                 TextField(L("Or type the address, e.g. 192.168.1.2:8585"), text: $address)
-                    .frame(width: 900)
+                    .frame(width: UI.s(900))
                 Button(L("Connect")) { connectTyped() }
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
         }
-        .padding(80)
+        .padding(UI.s(80))
         .onAppear { discovery.start() }
         .onDisappear { discovery.stop() }
     }
@@ -57,12 +57,12 @@ struct SetupView: View {
 
 struct Brand: View {
     var body: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: UI.s(18)) {
             ZStack {
-                Circle().stroke(Theme.accent, lineWidth: 8).frame(width: 64, height: 64)
-                Image(systemName: "play.fill").foregroundStyle(Theme.accent).font(.system(size: 24))
+                Circle().stroke(Theme.accent, lineWidth: 8).frame(width: UI.s(64), height: UI.s(64))
+                Image(systemName: "play.fill").foregroundStyle(Theme.accent).font(.system(size: UI.s(24)))
             }
-            Text("Rularr").font(.system(size: 56, weight: .bold))
+            Text("Rularr").font(.system(size: UI.s(56), weight: .bold))
         }
     }
 }
@@ -72,38 +72,42 @@ struct SignInView: View {
     @State private var code = ""
     @State private var pairId = ""
     @State private var status = ""
-    @State private var usePassword = false
+    /// the TV shows a code to approve on the phone; on the phone or iPad itself you just type your password
+    @State private var usePassword = !UI.isTV
     @State private var username = ""
     @State private var password = ""
     @State private var poll: Task<Void, Never>?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 120) {
-            VStack(alignment: .leading, spacing: 30) {
+        HStack(alignment: .top, spacing: UI.s(120)) {
+            VStack(alignment: .leading, spacing: UI.s(30)) {
                 Brand()
                 Text(model.serverURL?.host ?? "").foregroundStyle(.secondary)
                 if usePassword {
-                    TextField(L("Username"), text: $username).frame(width: 700)
-                    SecureField(L("Password"), text: $password).frame(width: 700)
-                    Button(L("Sign in")) { Task { await signInWithPassword() } }
+                    TextField(L("Username"), text: $username).frame(width: UI.s(700)).signInField(.username)
+                        .accessibilityIdentifier("sign-in-username")
+                    SecureField(L("Password"), text: $password).frame(width: UI.s(700)).signInField(.password)
+                        .accessibilityIdentifier("sign-in-password")
+                    Button(L("Sign in")) { Task { await signInWithPassword() } }.accessibilityIdentifier("sign-in-button")
                 } else {
                     Text(L("Sign in with your phone")).font(.title2.bold())
                     Text(L("Open Rularr on your phone, choose “Sign in on TV” in the menu and enter this code:"))
-                        .foregroundStyle(.secondary).frame(width: 800, alignment: .leading)
+                        .foregroundStyle(.secondary).frame(maxWidth: UI.s(800), alignment: .leading)
                     Text(code.isEmpty ? "······" : code)
-                        .font(.system(size: 110, weight: .heavy, design: .monospaced)).tracking(18)
+                        .font(.system(size: UI.s(110), weight: .heavy, design: .monospaced)).tracking(18)
                         .foregroundStyle(Theme.accent)
                 }
                 if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
-                HStack(spacing: 30) {
+                HStack(spacing: UI.s(30)) {
                     Button(usePassword ? L("Use a code instead") : L("Use password instead")) { usePassword.toggle() }
                     Button(L("Other server")) { Task { await model.forgetServer() } }
                 }
             }
             Spacer()
         }
-        .padding(100)
-        .task { await startPairing() }
+        .padding(UI.s(100))
+        .task { if !usePassword { await startPairing() } }
+        .onChange(of: usePassword) { _, pw in if !pw && code.isEmpty { Task { await startPairing() } } }
         .onDisappear { poll?.cancel() }
     }
 
@@ -137,5 +141,16 @@ struct SignInView: View {
     private func signInWithPassword() async {
         do { try await model.signIn(username: username, password: password) }
         catch { status = error.localizedDescription }
+    }
+}
+
+extension View {
+    /// Password managers and the keyboard on iPhone/iPad: no capitals or autocorrect in a username
+    @ViewBuilder func signInField(_ type: UITextContentType) -> some View {
+        #if os(tvOS)
+        textContentType(type)
+        #else
+        textContentType(type).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+        #endif
     }
 }

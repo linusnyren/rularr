@@ -4,6 +4,7 @@ options:
   bundleIdPrefix: io.rularr
   deploymentTarget:
     tvOS: "26.0"
+    iOS: "26.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -46,6 +47,58 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
         GENERATE_INFOPLIST_FILE: NO
+  # Rularr for iPhone and iPad – the same code as the Apple TV app (RularrTV/Sources), its measurements scaled per
+  # device (Platform.swift), with touch controls in the player and password sign-in
+  Rularr:
+    type: application
+    platform: iOS
+    sources:
+      - path: RularrTV/Sources
+      - path: RularrTV/Resources
+        excludes: [Assets.xcassets]          # the TV's layered icon and top shelf images
+      - path: RularrIOS/Assets.xcassets
+    info:
+      path: RularrIOS/Info.plist
+      properties:
+        CFBundleDisplayName: Rularr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, sv]
+        NSLocalNetworkUsageDescription: Rularr looks for your Rularr server on your home network.
+        NSBonjourServices: [_rularr._tcp]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        # keep playing with the screen locked / in Picture in Picture
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.rularr.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        GENERATE_INFOPLIST_FILE: NO
+  # UI test for iPhone/iPad: signs in with a password against the mock server and takes screenshots
+  RularrUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [RularrUITests]
+    dependencies:
+      - target: Rularr
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.rularr.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Rularr
+        TARGETED_DEVICE_FAMILY: "1,2"
   # UI test: walks through every screen against the mock server (apple-tv/ci) and takes screenshots
   RularrTVUITests:
     type: bundle.ui-testing
@@ -67,5 +120,14 @@ schemes:
         RularrTVUITests: [test]
     test:
       targets: [RularrTVUITests]
+      environmentVariables:
+        MOCK_URL: http://127.0.0.1:8585
+  Rularr:
+    build:
+      targets:
+        Rularr: all
+        RularrUITests: [test]
+    test:
+      targets: [RularrUITests]
       environmentVariables:
         MOCK_URL: http://127.0.0.1:8585

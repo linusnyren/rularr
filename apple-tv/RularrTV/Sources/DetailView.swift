@@ -17,7 +17,7 @@ struct DetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: UI.s(30)) {
                 header
                 if it.isSeries { seasonsView }
                 if it.isSeries, let tmdb = it.ProviderIds?["Tmdb"] { SeriesUpcoming(tmdbId: tmdb) }
@@ -26,13 +26,13 @@ struct DetailView: View {
                     Row(title: L("Cast")) {
                         ForEach(Array(cast), id: \.Id) { p in
                             NavigationLink(value: Route.person(p.Name, nil)) {
-                                VStack(spacing: 10) {
+                                VStack(spacing: UI.s(10)) {
                                     RemoteImage(url: p.PrimaryImageTag.flatMap { model.api?.image(p.Id, width: 300, tag: $0, peer: it.peer) })
-                                        .frame(width: 170, height: 170).clipShape(Circle())
+                                        .frame(width: UI.s(170), height: UI.s(170)).clipShape(Circle())
                                     Text(p.Name).font(.caption).lineLimit(1)
                                     Text(p.Role ?? "").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                 }
-                                .frame(width: 200)
+                                .frame(width: UI.s(200))
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("person-\(p.Id)")
@@ -41,7 +41,7 @@ struct DetailView: View {
                 }
                 if !similar.isEmpty { Row(title: L("Similar")) { ForEach(similar) { PosterCard(item: $0) } } }
             }
-            .padding(.bottom, 80)
+            .padding(.bottom, UI.s(80))
         }
         .ignoresSafeArea()
         .fullScreenCover(item: $playing) { PlayerScreen(item: $0, fromBeginning: fromStart) }
@@ -50,24 +50,24 @@ struct DetailView: View {
 
     private var header: some View {
         ZStack(alignment: .bottomLeading) {
-            RemoteImage(url: model.api?.backdrop(it)).frame(height: 900).clipped()
+            RemoteImage(url: model.api?.backdrop(it)).frame(height: UI.s(900)).clipped()
             LinearGradient(colors: [Theme.background, Theme.background.opacity(0.4), .clear], startPoint: .bottom, endPoint: .center)
             LinearGradient(colors: [Theme.background.opacity(0.8), .clear], startPoint: .leading, endPoint: .center)
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: UI.s(18)) {
                 if let logo = model.api?.logo(it) {
                     AsyncImage(url: logo) { phase in
                         if case .success(let img) = phase { img.resizable().aspectRatio(contentMode: .fit) }
-                        else { Text(it.Name).font(.system(size: 60, weight: .bold)) }
+                        else { Text(it.Name).font(.system(size: UI.s(60), weight: .bold)) }
                     }
-                    .frame(maxWidth: 650, maxHeight: 180, alignment: .leading)
+                    .frame(maxWidth: UI.s(650), maxHeight: UI.s(180), alignment: .leading)
                 } else {
-                    Text(it.Name).font(.system(size: 60, weight: .bold))
+                    Text(it.Name).font(.system(size: UI.s(60), weight: .bold))
                 }
                 Text(facts).foregroundStyle(.secondary)
                 RatingsView(ratings: ratings, tmdb: it.CommunityRating)
-                if let o = it.Overview { Text(o).lineLimit(4).frame(width: 1000, alignment: .leading) }
+                if let o = it.Overview { Text(o).lineLimit(4).frame(maxWidth: UI.s(1000), alignment: .leading) }
                 if let g = it.Genres, !g.isEmpty { Text(g.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
-                HStack(spacing: 24) {
+                HStack(spacing: UI.s(24)) {
                     Button { fromStart = false; playing = it } label: {
                         Label(it.resumeTicks > 0 && !it.isSeries ? L("Resume") : L("Play"), systemImage: "play.fill")
                     }
@@ -81,9 +81,9 @@ struct DetailView: View {
                     }
                 }
             }
-            .padding(.horizontal, 90).padding(.bottom, 50)
+            .padding(.horizontal, UI.s(90)).padding(.bottom, UI.s(50))
         }
-        .frame(height: 900)
+        .frame(height: UI.s(900))
     }
 
     private var facts: String {
@@ -94,39 +94,39 @@ struct DetailView: View {
     }
 
     private var seasonsView: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: UI.s(10)) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 20) {
+                HStack(spacing: UI.s(20)) {
                     ForEach(seasons) { s in
                         Chip(title: s.Name, selected: season == s.Id) { season = s.Id; Task { await loadEpisodes(s.Id) } }
                     }
                 }
-                .padding(.horizontal, 90).padding(.vertical, 20)
+                .padding(.horizontal, UI.s(90)).padding(.vertical, UI.s(20))
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 40) {
+                LazyHStack(spacing: UI.s(40)) {
                     ForEach(episodes) { ep in
                         Button { fromStart = false; playing = ep } label: {
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: UI.s(8)) {
                                 ZStack(alignment: .bottomLeading) {
                                     RemoteImage(url: ep.ImageTags?["Primary"].flatMap { model.api?.image(ep.Id, width: 600, tag: $0, peer: ep.peer) })
-                                        .frame(width: 440, height: 248)
-                                    if ep.progress > 0 { ProgressBar(value: ep.progress).padding(10) }
+                                        .frame(width: UI.s(440), height: UI.s(248))
+                                    if ep.progress > 0 { ProgressBar(value: ep.progress).padding(UI.s(10)) }
                                     if ep.UserData?.Played == true {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).padding(10)
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).padding(UI.s(10))
                                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                                     }
                                 }
-                                .frame(width: 440, height: 248)
-                                Text("\(ep.IndexNumber ?? 0). \(ep.Name)").font(.callout.bold()).lineLimit(1).frame(width: 440, alignment: .leading)
-                                Text(ep.Overview ?? "").font(.caption2).foregroundStyle(.secondary).lineLimit(2).frame(width: 440, alignment: .leading)
+                                .frame(width: UI.s(440), height: UI.s(248))
+                                Text("\(ep.IndexNumber ?? 0). \(ep.Name)").font(.callout.bold()).lineLimit(1).frame(width: UI.s(440), alignment: .leading)
+                                Text(ep.Overview ?? "").font(.caption2).foregroundStyle(.secondary).lineLimit(2).frame(width: UI.s(440), alignment: .leading)
                             }
                         }
-                        .buttonStyle(.card)
+                        .cardButton()
                         .accessibilityIdentifier("episode-\(ep.Id)")
                     }
                 }
-                .padding(.horizontal, 90).padding(.vertical, 30)
+                .padding(.horizontal, UI.s(90)).padding(.vertical, UI.s(30))
             }
         }
     }
@@ -172,10 +172,10 @@ struct RatingsView: View {
     let tmdb: Double?
 
     var body: some View {
-        HStack(spacing: 22) {
+        HStack(spacing: UI.s(22)) {
             if let i = ratings?.imdb {
-                HStack(spacing: 8) {
-                    Text("IMDb").font(.caption.weight(.heavy)).padding(.horizontal, 8).padding(.vertical, 3).background(Color.yellow, in: RoundedRectangle(cornerRadius: 5)).foregroundStyle(.black)
+                HStack(spacing: UI.s(8)) {
+                    Text("IMDb").font(.caption.weight(.heavy)).padding(.horizontal, UI.s(8)).padding(.vertical, UI.s(3)).background(Color.yellow, in: RoundedRectangle(cornerRadius: UI.s(5))).foregroundStyle(.black)
                     Text(String(format: "%.1f", i.rating)).bold()
                 }
             }
