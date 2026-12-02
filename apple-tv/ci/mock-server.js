@@ -291,6 +291,6 @@ http.createServer((req, res) => {
   if ((m = req.url.match(/^\/peer\/(\w+)\/jf(\/[^?]*)/))) return jellyfin(req, res, m[2], q, m[1]);
   if ((m = req.url.match(/^\/jf(\/[^?]*)/))) return jellyfin(req, res, m[1], q, null);
   json(res, 404, { error: 'mock: unknown ' + p });
-}).listen(PORT, () => console.log(`mock Rularr on :${PORT}`));
+}).listen(PORT, "127.0.0.1", () => console.log(`mock Rularr on 127.0.0.1:${PORT}`));   // loopback only: no firewall prompt on a Mac
 
 function me() { return { name: 'Demo', userId: USER, isAdmin: process.env.MOCK_ADMIN === '1', deviceId: 'mock-tv', streamToken: 'mocktoken', features: { seerr: true, sharing: true } }; }

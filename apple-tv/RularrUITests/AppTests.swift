@@ -30,6 +30,17 @@ final class AppTests: XCTestCase {
         return inBar.exists ? inBar : app.buttons[name].firstMatch
     }
 
+    /// Back: in the navigation bar on most screens; iPhone Duo's inner display puts it in the column beside the
+    /// status items instead (no navigation bar), so look for the button itself, and as a last resort swipe back
+    private func goBack() {
+        let inBar = app.navigationBars.buttons.firstMatch
+        if inBar.exists && inBar.isHittable { inBar.tap(); return }
+        let back = app.buttons.matching(NSPredicate(format: "identifier == 'BackButton' OR label == 'Back'")).firstMatch
+        if back.exists && back.isHittable { back.tap(); return }
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+    }
+
     func testWalkthrough() {
         launch()
 
@@ -60,7 +71,7 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(app.buttons["detail-play"].waitForExistence(timeout: 15), "details not shown")
         sleep(3)
         shot("04-details")
-        app.navigationBars.buttons.firstMatch.tap(); sleep(2)
+        goBack(); sleep(2)
 
         // 4. playback, with the touch controls (close, audio/subtitles)
         app.buttons["hero-play"].tap()
@@ -68,9 +79,14 @@ final class AppTests: XCTestCase {
         shot("05-player")
         app.tap(); sleep(1)
         shot("05b-player-controls")
-        let close = app.buttons["Close"].firstMatch
-        if close.waitForExistence(timeout: 5) { close.tap() } else { XCTFail("no way out of the player") }
+        // the player's own ✕ (no second one of ours any more); the controls fade, so bring them back if needed
+        let close = app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Done'}")).firstMatch
+        if close.waitForExistence(timeout: 5) {
+            if !close.isHittable { app.tap(); sleep(1) }
+            close.tap()
+        } else { XCTFail("no way out of the player") }
         sleep(2)
+        XCTAssertTrue(tab("Library").waitForExistence(timeout: 10), "the player's ✕ didn't close the player")
 
         // 5. the other tabs; Discover: a network page and back
         // Search last: on iOS 26 the tab bar folds into one button next to the search field while Search is open
@@ -86,7 +102,7 @@ final class AppTests: XCTestCase {
                 XCTAssertTrue(network.exists, "no networks to browse")
                 network.tap(); sleep(3)
                 shot("08b-network")
-                app.navigationBars.buttons.firstMatch.tap(); sleep(2)
+                goBack(); sleep(2)
                 XCTAssertTrue(network.waitForExistence(timeout: 10), "back from a network page didn't return to Discover")
             }
         }

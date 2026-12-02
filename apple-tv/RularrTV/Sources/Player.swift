@@ -22,6 +22,8 @@ final class Playback: ObservableObject {
     private var playMethod = "Transcode"
     /// bumps when the tracks or the choice change – the player's Audio/Subtitles menus are rebuilt
     @Published var tracksVersion = 0
+    /// iPhone/iPad: our track button shows with the player's own controls (visible at start, a tap toggles them)
+    @Published var chromeVisible = true
 
     /// UI tests only (launch argument -rularr.playbackProbe YES): what the player really does – ready, time, picture
     /// size, audio, and the subtitle cues AVPlayer rendered – shown as text the test reads
@@ -319,7 +321,7 @@ private struct PlayerHost: View {
     let close: () -> Void
 
     var body: some View {
-        PlayerController(playback: playback, version: playback.tracksVersion).ignoresSafeArea()
+        PlayerController(playback: playback, version: playback.tracksVersion, close: close).ignoresSafeArea()
         if Playback.probing {
             Text(playback.probe).font(.caption2).padding(UI.s(8)).background(.black.opacity(0.7))
                 .accessibilityIdentifier("playback-probe")
@@ -345,8 +347,6 @@ private struct TouchPlayerChrome: View {
     var body: some View {
         VStack {
             HStack {
-                Button(action: close) { Image(systemName: "xmark").font(.headline).padding(12) }
-                    .accessibilityLabel(L("Close"))
                 Spacer()
                 if playback.audioStreams.count > 1 || !playback.subtitleStreams.isEmpty {
                     Menu {
@@ -374,16 +374,24 @@ private struct TouchPlayerChrome: View {
                                 }
                             }
                         }
-                    } label: { Image(systemName: "captions.bubble").font(.headline).padding(12) }
+                    } label: {
+                        Image(systemName: "captions.bubble").font(.system(size: 17, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
                     .accessibilityLabel(L("Audio and subtitles"))
+                    .accessibilityIdentifier("player-tracks")
                 }
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white)
-            .background(.black.opacity(0.001))
-            .padding(.horizontal, 8)
+            // in the player's top row, left of its volume button
+            .padding(.trailing, 64).padding(.top, 2)
             Spacer()
         }
+        .opacity(playback.chromeVisible ? 1 : 0)
+        .allowsHitTesting(playback.chromeVisible)
+        .animation(.easeInOut(duration: 0.25), value: playback.chromeVisible)
     }
 }
 #endif
@@ -391,6 +399,37 @@ private struct TouchPlayerChrome: View {
 struct PlayerController: UIViewControllerRepresentable {
     let playback: Playback
     let version: Int
+    var close: () -> Void = {}
+
+    #if os(iOS)
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    /// iPhone/iPad: the player's own ✕ closes the player; a tap anywhere shows/hides our track button together with
+    /// the player's controls (which fade after a few seconds)
+    final class Coordinator: NSObject, AVPlayerViewControllerDelegate, UIGestureRecognizerDelegate {
+        var parent: PlayerController
+        private var hide: DispatchWorkItem?
+        init(_ p: PlayerController) { parent = p }
+
+        func playerViewController(_ vc: AVPlayerViewController,
+                                  willEndFullScreenPresentationWithAnimationCoordinator c: UIViewControllerTransitionCoordinator) {
+            c.animate(alongsideTransition: nil) { [parent] ctx in if !ctx.isCancelled { parent.close() } }
+        }
+        @objc func tapped() {
+            let p = parent.playback
+            p.chromeVisible.toggle()
+            schedule()
+        }
+        func schedule() {
+            hide?.cancel()
+            guard parent.playback.chromeVisible else { return }
+            let w = DispatchWorkItem { [parent] in parent.playback.chromeVisible = false }
+            hide = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: w)
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+    #endif
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
@@ -402,11 +441,20 @@ struct PlayerController: UIViewControllerRepresentable {
         #else
         vc.allowsPictureInPicturePlayback = true
         vc.canStartPictureInPictureAutomaticallyFromInline = true
+        vc.delegate = context.coordinator
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        vc.view.addGestureRecognizer(tap)
+        context.coordinator.schedule()
         #endif
         return vc
     }
 
     func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
+        #if os(iOS)
+        context.coordinator.parent = self
+        #endif
         #if os(tvOS)
         vc.transportBarCustomMenuItems = menus()
         #endif

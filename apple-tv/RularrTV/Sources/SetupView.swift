@@ -30,17 +30,18 @@ struct SetupView: View {
             ForEach(discovery.servers) { s in
                 Button { model.use(server: s.url) } label: {
                     HStack { Image(systemName: "server.rack"); Text(s.name).bold(); Spacer(); Text(s.url.host ?? "").foregroundStyle(.secondary) }
-                        .frame(width: UI.s(900))
+                        .frame(maxWidth: UI.isTV ? UI.s(900) : .infinity)
                 }
             }
             HStack(spacing: UI.s(20)) {
                 TextField(L("Or type the address, e.g. 192.168.1.2:8585"), text: $address)
-                    .frame(width: UI.s(900))
+                    .frame(maxWidth: UI.isTV ? UI.s(900) : .infinity)
                 Button(L("Connect")) { connectTyped() }
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
         }
-        .padding(UI.s(80))
+        .frame(maxWidth: UI.isTV ? .infinity : 560)
+        .padding(UI.isTV ? UI.s(80) : 24)
         .onAppear { discovery.start() }
         .onDisappear { discovery.stop() }
     }
@@ -82,14 +83,14 @@ struct SignInView: View {
     @State private var poll: Task<Void, Never>?
 
     var body: some View {
-        HStack(alignment: .top, spacing: UI.s(120)) {
+        HStack(alignment: .top, spacing: UI.isTV ? UI.s(120) : 0) {
             VStack(alignment: .leading, spacing: UI.s(30)) {
                 Brand()
                 Text(model.serverURL?.host ?? "").foregroundStyle(.secondary)
                 if usePassword {
-                    TextField(L("Username"), text: $username).frame(width: UI.s(700)).signInField(.username)
+                    TextField(L("Username"), text: $username).frame(maxWidth: UI.isTV ? UI.s(700) : .infinity).signInField(.username)
                         .accessibilityIdentifier("sign-in-username")
-                    SecureField(L("Password"), text: $password).frame(width: UI.s(700)).signInField(.password)
+                    SecureField(L("Password"), text: $password).frame(maxWidth: UI.isTV ? UI.s(700) : .infinity).signInField(.password)
                         .accessibilityIdentifier("sign-in-password")
                     Button(L("Sign in")) { Task { await signInWithPassword() } }.accessibilityIdentifier("sign-in-button")
                 } else {
@@ -106,9 +107,10 @@ struct SignInView: View {
                     Button(L("Other server")) { Task { await model.forgetServer() } }
                 }
             }
-            Spacer()
+            if UI.isTV { Spacer() }
         }
-        .padding(UI.s(100))
+        .frame(maxWidth: UI.isTV ? .infinity : 520)     // a sensible form width on iPad / an unfolded Duo
+        .padding(UI.isTV ? UI.s(100) : 24)
         .task { if !usePassword { await startPairing() } }
         .onChange(of: usePassword) { _, pw in if !pw && code.isEmpty { Task { await startPairing() } } }
         .onDisappear { poll?.cancel() }
