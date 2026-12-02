@@ -30,6 +30,8 @@ const GENERAL = {
   fedPort: { env: 'SHARING_PORT', def: '', label: 'Extern port för delning (om routern skickar en annan port hit)' },
   fedUrl: { env: 'SHARING_URL', def: '', label: 'Egna adresser för delning, kommaseparerade – t.ex. en Cloudflare Tunnel eller omvänd proxy (https://rularr.min.domän) eller en VPN-adress (https://100.64.0.5:8585). NetBird/Tailscale/ZeroTier/WireGuard hittas själv' },
   loginShowcase: { env: 'LOGIN_SHOWCASE', def: 'lan', label: 'Visa biblioteket på inloggningssidan (lan = bara hemnätet, alltid, av)' },
+  homeServices: { env: 'HOME_SERVICES', def: 'Netflix, HBO Max, Amazon Prime Video, Apple TV', label: 'Hem: "Populärt på …" för de här strömningstjänsterna (namn som hos TMDb, kommaseparerade; tomt = inga rader)' },
+  watchRegion: { env: 'WATCH_REGION', def: 'SE', label: 'Land för strömningstjänsterna (två bokstäver, t.ex. SE, NO, US)' },
 };
 
 module.exports = function createConfig({ dataDir, arrConfigDir = process.env.ARR_CONFIG_DIR || '/arr-config' }) {

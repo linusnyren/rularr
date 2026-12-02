@@ -446,11 +446,14 @@ async function loadBrowse() {
   if (loadBrowse.done) return;
   loadBrowse.done = true;
   try {
-    const [b, mg, tg] = await Promise.all([api('/api/seerr/browse'), api('/api/seerr/genres/movie').catch(() => []), api('/api/seerr/genres/tv').catch(() => [])]);
-    const rows = [['Kanaler', 'network', 'tv', b.networks], ['Studior', 'studio', 'movie', b.studios],
+    const [b, mg, tg, home] = await Promise.all([api('/api/seerr/browse'), api('/api/seerr/genres/movie').catch(() => []), api('/api/seerr/genres/tv').catch(() => []),
+      api('/api/seerr/home').catch(() => ({ rows: [] }))]);
+    // streaming services first – which ones is decided by the server (Settings → general), like in the Apple TV app
+    const services = (home.rows || []).map(r => ({ path: r.path, name: r.name, type: r.mediaType }));
+    const rows = [['Strömningstjänster', null, 'tv', services], ['Kanaler', 'network', 'tv', b.networks], ['Studior', 'studio', 'movie', b.studios],
                   ['Filmgenrer', 'moviegenre', 'movie', mg], ['Seriegenrer', 'tvgenre', 'tv', tg]].filter(r => (r[3] || []).length);
     $('#discBrowse').innerHTML = rows.map(([label, kind, type, list]) => `<div class="browse-row"><span class="browse-label">${label}</span>
-      <div class="browse-chips">${list.map(x => `<button class="chip" data-path="/api/seerr/browse/${kind}/${x.id}" data-type="${type}">${esc(x.name)}</button>`).join('')}</div></div>`).join('');
+      <div class="browse-chips">${list.map(x => `<button class="chip" data-path="${esc(x.path || `/api/seerr/browse/${kind}/${x.id}`)}" data-type="${x.type || type}">${esc(x.name)}</button>`).join('')}</div></div>`).join('');
     $('#discBrowse').hidden = !rows.length;
   } catch { loadBrowse.done = false; }
 }

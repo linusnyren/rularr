@@ -53,6 +53,8 @@ function applyConfig() {
     streamLog: !!e.general.streamLog,
     defaultQuality: e.general.defaultQuality || 'auto',
     loginShowcase: e.general.loginShowcase || 'lan',
+    homeServices: e.general.homeServices == null ? 'Netflix, HBO Max, Amazon Prime Video, Apple TV' : String(e.general.homeServices),
+    watchRegion: String(e.general.watchRegion || 'SE').toUpperCase().slice(0, 2),
     imdbRatings: e.general.imdbRatings !== false && e.general.imdbRatings !== 'false',
     fedUpnp: e.general.fedUpnp !== false && e.general.fedUpnp !== 'false',
     fedPort: Number(e.general.fedPort) || 0,
@@ -411,6 +413,10 @@ function seerrQuery(params) {
     .join('&');
 }
 
+// Seerr reads ?language= on /discover/movies and /discover/tv (only those two) as the ORIGINAL language: with
+// language=sv "Popular series" was Swedish-made series only and Apple TV+ had none. Elsewhere it's the display
+// language (Lejonkungen instead of The Lion King) – so it's left out just for these two.
+const langFor = (path, lang) => (/^\/discover\/(tv|movies)$/.test(path) ? undefined : lang);
 const DISCOVER = {
   trending: '/discover/trending',
   movies: '/discover/movies',
@@ -430,7 +436,7 @@ async function findBrowseSources(lang) {
                  ['/discover/movies', 1], ['/discover/movies', 2], ['/discover/movies', 3]];
   for (const [p, page] of lists) {
     try {
-      const d = await seerrFetch(p + '?' + seerrQuery({ page, language: lang }));
+      const d = await seerrFetch(p + '?' + seerrQuery({ page, language: langFor(p, lang) }));
       for (const r of d.results || []) {
         if (r.mediaType === 'tv' || p === '/discover/tv') tv.add(r.id);
         else if (r.mediaType === 'movie' || p === '/discover/movies') movie.add(r.id);
@@ -455,6 +461,30 @@ async function findBrowseSources(lang) {
   return v;
 }
 
+// "Popular on …" rows for the home screens: which streaming services is decided here, on the server (settings: general
+// homeServices + watchRegion) – the apps just show the rows they get. Names are matched exactly against TMDb's provider
+// list for the country, so "HBO Max" doesn't also pick "HBO Max Amazon Channel". Provider list cached for a day.
+const providerLists = new Map();     // region → { t, v: [{ id, name }] }
+async function homeRows(lang) {
+  const names = String(CFG.homeServices || '').split(',').map(x => x.trim()).filter(Boolean);
+  if (!names.length || !CFG.seerr) return [];
+  const region = CFG.watchRegion || 'SE';
+  let hit = providerLists.get(region);
+  if (!hit || Date.now() - hit.t > 24 * 3600e3) {
+    const list = await seerrFetch(`/watchproviders/tv?watchRegion=${region}`).catch(() => null);
+    if (!Array.isArray(list)) return [];
+    hit = { t: Date.now(), v: list.map(p => ({ id: p.id, name: p.name })) };
+    providerLists.set(region, hit);
+  }
+  const rows = [];
+  for (const n of names) {
+    const p = hit.v.find(x => x.name.toLowerCase() === n.toLowerCase());
+    if (!p) continue;
+    rows.push({ title: (lang === 'en' ? 'Popular on ' : 'Populärt på ') + p.name, name: p.name, mediaType: 'tv', path: `/api/seerr/browse/provider/tv/${p.id}` });
+  }
+  return rows;
+}
+
 async function seerrApi(req, res, s, sub, url) {
   const q = url.searchParams;
   const lang = reqLang(req);
@@ -462,13 +492,20 @@ async function seerrApi(req, res, s, sub, url) {
   if (req.method === 'GET' && sub.startsWith('/discover/')) {
     const key = sub.slice('/discover/'.length);
     if (!DISCOVER[key]) return send(res, 404, { error: 'Okänd lista' });
-    return send(res, 200, await seerrFetch(DISCOVER[key] + '?' + seerrQuery({ page: q.get('page') || 1, language: lang }), { userId: asUser }));
+    return send(res, 200, await seerrFetch(DISCOVER[key] + '?' + seerrQuery({ page: q.get('page') || 1, language: langFor(DISCOVER[key], lang) }), { userId: asUser }));
   }
   if (req.method === 'GET' && sub === '/search') {
     return send(res, 200, await seerrFetch('/search?' + seerrQuery({ query: q.get('query') || '', page: q.get('page') || 1, language: lang }), { userId: asUser }));
   }
   let m;
   if (req.method === 'GET' && sub === '/browse') return send(res, 200, await findBrowseSources(lang));
+  if (req.method === 'GET' && sub === '/home') return send(res, 200, { rows: await homeRows(lang) });
+  // what's popular on one streaming service in the configured country (TMDb watch provider id), paged
+  if (req.method === 'GET' && (m = sub.match(/^\/browse\/provider\/(tv|movie)\/(\d+)$/))) {
+    return send(res, 200, await seerrFetch(`/discover/${m[1] === 'tv' ? 'tv' : 'movies'}?` + seerrQuery({
+      page: Math.max(1, Number(q.get('page')) || 1), watchRegion: CFG.watchRegion || 'SE',   // no language here (see langFor)
+      watchProviders: m[2], sortBy: 'popularity.desc' }), { userId: asUser }));
+  }
   // browse by TV network, film studio or genre (TMDb ids), paged
   if (req.method === 'GET' && (m = sub.match(/^\/browse\/(network|studio|moviegenre|tvgenre)\/(\d+)$/))) {
     const path = { network: '/discover/tv/network/', studio: '/discover/movies/studio/', moviegenre: '/discover/movies/genre/', tvgenre: '/discover/tv/genre/' }[m[1]] + m[2];

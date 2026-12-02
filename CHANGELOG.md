@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **"Popular on …" per streaming service** on the Apple TV Home screen (with "See all") and as chips in the web
+  app's Discover – which services is decided by the server (settings `homeServices`, `watchRegion`, default Netflix,
+  HBO Max, Amazon Prime Video, Apple TV in SE), matched exactly against TMDb's provider list; the apps name nothing
+- **Popular films/series were Swedish-made titles only** for Swedish users: Seerr reads `language` on
+  `/discover/movies` and `/discover/tv` as the original language; no longer sent there
+- **Apple TV:** Back on a network/genre page no longer leaves the app; moving up/down between rows always works
+  (focus sections), also from far right in a long row up to the banner
+- **iPhone and iPad app** (`ios/`, SwiftUI, iOS 18+): the Apple TV app's home, library (incl. friends'), search,
+  discover/requests, details and AVPlayer playback (same device profile, AirPlay, Picture in Picture, Audio and
+  Subtitles menu) – plus **the web app's whole settings area for administrators**: overview of every service,
+  users (permissions, Seerr rights, passwords), library sharing (invite, join, per-friend libraries), connections,
+  approving requests, Prowlarr indexer order/test/delete, and the settings of Jellyfin, Seerr, Radarr, Sonarr,
+  Bazarr and qBittorrent as searchable forms (protected fields locked, only changed values saved).
+  Shares networking and models with the Apple TV app. Streaming-quality limit for mobile data. See [docs/ios.md](docs/ios.md)
 - **Apple TV app** (`apple-tv/`, SwiftUI): home, library incl. friends' libraries, search, discover and request,
   details with ratings, seasons, cast and similar, person pages, and AVPlayer playback with Dolby Vision, Atmos,
   subtitles, resume and next episode. See [docs/apple-tv.md](docs/apple-tv.md)

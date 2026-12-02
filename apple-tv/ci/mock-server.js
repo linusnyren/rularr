@@ -211,7 +211,12 @@ http.createServer((req, res) => {
   if (p === '/api/fed/peers') return json(res, 200, [{ id: 'anna', name: "Anna's Rularr", online: true, libraries: [{ Id: 'plib', Name: 'Movies', CollectionType: 'movies' }] }]);
   if (p === '/api/ratings') return json(res, 200, { imdb: { rating: 7.9, votes: 18342 }, rt: { critics: 91, audience: 87 } });
   if (p.startsWith('/api/seerr/discover/')) return json(res, 200, { results: SEERR, totalResults: SEERR.length });
-  if (/^\/api\/seerr\/browse\/(network|studio|moviegenre|tvgenre)\/\d+$/.test(p)) {
+  // the "Popular on …" rows Rularr's server decides for the home screen (fictional services here)
+  if (p === '/api/seerr/home') return json(res, 200, { rows: [
+    { title: 'Popular on Fjord+', name: 'Fjord+', mediaType: 'tv', path: '/api/seerr/browse/provider/tv/9001' },
+    { title: 'Popular on Northline Play', name: 'Northline Play', mediaType: 'tv', path: '/api/seerr/browse/provider/tv/9002' },
+  ] });
+  if (/^\/api\/seerr\/browse\/(network|studio|moviegenre|tvgenre|provider\/(tv|movie))\/\d+$/.test(p)) {
     const page = Number(q.get('page') || 1);
     return json(res, 200, { page, totalPages: 2, results: SEERR.map(s => ({ ...s, id: s.id + page * 100, title: `${s.title} ${page}`, name: `${s.title} ${page}` })) });
   }
@@ -254,10 +259,38 @@ http.createServer((req, res) => {
       r(4, 5, 5, 'Northern Lights', 'movie', { jellyfinMediaId: 'm1' }),
     ] });
   }
+  // ---- admin (iOS app's settings screens): only with MOCK_ADMIN=1 ----
+  if (p.startsWith('/api/admin/') || p === '/api/fed/admin/state') {
+    if (process.env.MOCK_ADMIN !== '1') return json(res, 403, { error: 'Requires an administrator' });
+    const svcs = ['jellyfin', 'seerr', 'radarr', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent'];
+    if (p === '/api/admin/config') return json(res, 200, { arrConfigMounted: true,
+      general: { publicHost: { value: 'rularr.example.com', label: 'Public address', type: 'text' }, fedUrl: { value: '', label: 'Own addresses', type: 'text' } },
+      services: Object.fromEntries(svcs.map(id => [id, { name: id[0].toUpperCase() + id.slice(1), required: id === 'jellyfin', enabled: true,
+        fields: { url: { value: 'http://127.0.0.1:1', source: 'auto' }, apiKey: { secret: true, set: true, source: 'config' } } }])) });
+    if (p === '/api/admin/status') return json(res, 200, Object.fromEntries(svcs.map(id => [id, { ok: id !== 'bazarr', version: '1.2.3', ms: 12, error: id === 'bazarr' ? 'ECONNREFUSED' : undefined }])));
+    if (p === '/api/admin/subprep') return json(res, 200, { total: 120, done: 87, current: 'Frost', paused: false });
+    if (p === '/api/fed/admin/state') return json(res, 200, { me: { name: 'homeserver', urls: ['https://rularr.example.com:8585'], ownUrls: '' },
+      network: { publicHost: 'rularr.example.com', port: 8585, upnp: {} }, libraries: [{ Id: 'lib1', Name: 'Movies' }, { Id: 'lib2', Name: 'Series' }],
+      invites: [], peers: [{ id: 'anna', name: "Anna's Rularr", lastSeen: Date.now(), share: { libraries: ['lib1'], allowTranscode: true }, remote: { libraries: [{ Name: 'Movies' }] }, viewers: [] }] });
+    let am;
+    if ((am = p.match(/^\/api\/admin\/svc\/(\w+)(\/.*)$/))) {
+      const [, id, rest] = am;
+      if (req.method !== 'GET') return json(res, 200, {});
+      if (id === 'jellyfin' && rest === '/Users') return json(res, 200, [
+        { Id: USER, Name: 'Demo', LastActivityDate: new Date().toISOString(), Policy: { IsAdministrator: true, IsDisabled: false, EnableRemoteAccess: true, EnableVideoPlaybackTranscoding: true, EnableContentDownloading: true, EnableAllFolders: true } },
+        { Id: 'u2', Name: 'Anna', Policy: { IsAdministrator: false, IsDisabled: false, EnableRemoteAccess: true, EnableVideoPlaybackTranscoding: false, EnableContentDownloading: false, EnableAllFolders: false } }]);
+      if (id === 'jellyfin' && rest === '/System/Configuration/encoding') return json(res, 200, { HardwareAccelerationType: 'qsv', EnableHardwareEncoding: true, AllowHevcEncoding: true,
+        EnableTonemapping: true, EnableVppTonemapping: false, EncodingThreadCount: -1, TranscodingTempPath: '/config/transcodes', DownMixAudioBoost: 2, H264Crf: 23, EncoderPreset: 'auto' });
+      if (id === 'jellyfin' && rest === '/System/Configuration') return json(res, 200, { ServerName: 'homeserver', PreferredMetadataLanguage: 'sv', MetadataCountryCode: 'SE', LibraryMonitorDelay: 60, EnableFolderView: false, CachePath: '/cache' });
+      if (id === 'seerr' && rest === '/settings/main') return json(res, 200, { applicationTitle: 'Rularr', hideAvailable: true, partialRequestsEnabled: true, locale: 'sv', apiKey: 'secret' });
+      if (id === 'seerr' && rest.startsWith('/user')) return json(res, 200, { results: [{ id: 1, jellyfinUserId: 'u2', permissions: 32 }] });
+      return json(res, 404, { error: 'mock: no ' + rest });
+    }
+  }
   let m;
   if ((m = req.url.match(/^\/peer\/(\w+)\/jf(\/[^?]*)/))) return jellyfin(req, res, m[2], q, m[1]);
   if ((m = req.url.match(/^\/jf(\/[^?]*)/))) return jellyfin(req, res, m[1], q, null);
   json(res, 404, { error: 'mock: unknown ' + p });
 }).listen(PORT, () => console.log(`mock Rularr on :${PORT}`));
 
-function me() { return { name: 'Demo', userId: USER, isAdmin: false, deviceId: 'mock-tv', streamToken: 'mocktoken', features: { seerr: true, sharing: true } }; }
+function me() { return { name: 'Demo', userId: USER, isAdmin: process.env.MOCK_ADMIN === '1', deviceId: 'mock-tv', streamToken: 'mocktoken', features: { seerr: true, sharing: true } }; }

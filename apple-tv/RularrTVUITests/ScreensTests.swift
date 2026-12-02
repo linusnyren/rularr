@@ -67,6 +67,15 @@ final class ScreensTests: XCTestCase {
         focus(app.buttons["poster-p1"])                              // a title in the friend's row
         sleep(2)
         shot("03-home-rows")
+        // "Popular on …" rows below – which services comes from the server
+        let serviceRow = app.staticTexts["Popular on Fjord+"]
+        for _ in 0..<14 where !serviceRow.exists { remote.press(.down); usleep(700_000) }
+        XCTAssertTrue(serviceRow.waitForExistence(timeout: 10), "streaming-service rows from the server missing")
+        sleep(2)
+        shot("03b-home-services")
+        // up from far down always reaches the banner, row by row
+        for _ in 0..<16 where !(app.buttons["hero-play"].hasFocus || app.buttons["hero-info"].hasFocus) { remote.press(.up); usleep(700_000) }
+        XCTAssertTrue(app.buttons["hero-play"].hasFocus || app.buttons["hero-info"].hasFocus, "couldn't move up to the banner")
 
         // 3. details of the banner's movie: ratings, cast
         select(app.buttons["hero-info"], "More info")
@@ -128,7 +137,15 @@ final class ScreensTests: XCTestCase {
                 XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 15), "network page didn't open")
                 sleep(3)
                 shot("12c-browse-network")
+                // Back goes back to Discover – it used to leave the app for the Apple TV Home Screen
                 remote.press(.menu); sleep(2)
+                XCTAssertEqual(app.state, .runningForeground, "Back on a network page left the app")
+                XCTAssertTrue(network.waitForExistence(timeout: 10), "Back on a network page didn't return to Discover")
+                // …also when pressed at once, while the page is still loading
+                select(network, "first network again")
+                remote.press(.menu); sleep(2)
+                XCTAssertEqual(app.state, .runningForeground, "Back while a network page loads left the app")
+                XCTAssertTrue(network.waitForExistence(timeout: 10), "Back while a network page loads didn't return to Discover")
             }
         }
     }

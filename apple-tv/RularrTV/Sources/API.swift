@@ -30,10 +30,12 @@ final class API {
     func url(_ path: String) -> URL { URL(string: path, relativeTo: baseURL)!.absoluteURL }
     static func jf(_ peer: String?) -> String { peer.map { "/peer/\($0)/jf" } ?? "/jf" }
 
-    func data(_ path: String, method: String = "GET", body: Any? = nil, headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
+    func data(_ path: String, method: String = "GET", body: Any? = nil, raw: Data? = nil, headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
         var req = URLRequest(url: url(path))
         req.httpMethod = method
-        if let body {
+        if let raw {
+            req.httpBody = raw
+        } else if let body {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
@@ -55,6 +57,21 @@ final class API {
     func send<T: Decodable>(_ path: String, method: String = "POST", body: Any? = nil, as: T.Type = T.self) async throws -> T {
         let (d, _) = try await data(path, method: method, body: body)
         return try decoder.decode(T.self, from: d)
+    }
+
+    /// Any JSON (objects, arrays, plain values) – for the settings screens, which don't know the shape in advance
+    func json(_ path: String, method: String = "GET", body: Any? = nil) async throws -> Any {
+        let (d, _) = try await data(path, method: method, body: body)
+        if d.isEmpty { return NSNull() }
+        return (try? JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed])) ?? (String(data: d, encoding: .utf8) ?? "")
+    }
+
+    /// application/x-www-form-urlencoded (qBittorrent, Bazarr)
+    func form(_ path: String, fields: [(String, String)]) async throws {
+        var c = URLComponents()
+        c.queryItems = fields.map { URLQueryItem(name: $0.0, value: $0.1) }
+        let body = (c.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+        _ = try await data(path, method: "POST", raw: Data(body.utf8), headers: ["Content-Type": "application/x-www-form-urlencoded"])
     }
 
     func fire(_ path: String, method: String = "POST", body: Any? = nil) async {

@@ -40,6 +40,7 @@ struct BrowseChips: View {
                 }
                 .padding(.horizontal, 90).padding(.vertical, 24)
             }
+            .focusSection()
         }
     }
 }
@@ -57,8 +58,10 @@ struct BrowseGridView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 Text(entry.name).font(.system(size: 52, weight: .bold)).padding(.horizontal, 90).padding(.top, 40)
-                if items.isEmpty && loading { ProgressView().frame(maxWidth: .infinity) }
-                if items.isEmpty && !loading && page > 0 { Text(L("Nothing here right now.")).foregroundStyle(.secondary).padding(.horizontal, 90) }
+                // something focusable while there are no posters yet: with nothing focused, Menu went to tvOS (and
+                // left the app) instead of back to Discover
+                if items.isEmpty && (loading || page == 0) { ProgressView().frame(maxWidth: .infinity).focusable() }
+                if items.isEmpty && !loading && page > 0 { Text(L("Nothing here right now.")).foregroundStyle(.secondary).padding(.horizontal, 90).focusable() }
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 50), count: 6), spacing: 40) {
                     ForEach(items) { it in
                         SeerrCard(item: it).onAppear { if it.id == items.last?.id { Task { await loadMore() } } }

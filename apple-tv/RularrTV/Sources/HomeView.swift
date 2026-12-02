@@ -6,6 +6,8 @@ struct HomeView: View {
     @State private var latest: [Item] = []
     @State private var friends: [(Peer, [Item])] = []
     @State private var trending: [SeerrResult] = []
+    /// "Popular on …" – which services is decided by the Rularr server, not the app
+    @State private var services: [(HomeServiceRow, [SeerrResult])] = []
     @State private var playing: Item?
     @State private var path = NavigationPath()
 
@@ -27,6 +29,19 @@ struct HomeView: View {
                     }
                     if !trending.isEmpty {
                         Row(title: L("Trending")) { ForEach(trending) { SeerrCard(item: $0) } }
+                    }
+                    ForEach(services, id: \.0.path) { row, items in
+                        Row(title: row.title) {
+                            ForEach(items) { SeerrCard(item: $0) }
+                            NavigationLink(value: Route.browse(BrowseEntry(name: row.name, path: row.path, mediaType: row.mediaType))) {
+                                VStack(spacing: 14) {
+                                    Image(systemName: "square.grid.3x3").font(.system(size: 44))
+                                    Text(L("See all")).font(.headline)
+                                }
+                                .frame(width: 220, height: 330)
+                            }
+                            .buttonStyle(.card)
+                        }
                     }
                 }
                 .padding(.bottom, 80)
@@ -63,7 +78,27 @@ struct HomeView: View {
         if model.seerr, let page: SeerrPage = try? await api.get("/api/seerr/discover/trending") {
             trending = page.results.filter { $0.mediaType == "movie" || $0.mediaType == "tv" }
         }
+        // the streaming-service rows: the server says which (an older server without them just gives none)
+        if model.seerr, let home: HomeServices = try? await api.get("/api/seerr/home") {
+            var out: [(HomeServiceRow, [SeerrResult])] = []
+            for row in home.rows {
+                guard let page: SeerrPage = try? await api.get("\(row.path)?page=1"), !page.results.isEmpty else { continue }
+                out.append((row, page.results.map { var r = $0; if r.mediaType == nil { r.mediaType = row.mediaType }; return r }))
+            }
+            services = out
+        }
     }
+}
+
+/// A "Popular on …" row as the Rularr server describes it
+struct HomeServiceRow: Decodable {
+    var title: String       // already in the user's language
+    var name: String        // the service, for the "see all" page
+    var mediaType: String
+    var path: String        // Rularr API path, paged with ?page=
+}
+struct HomeServices: Decodable {
+    var rows: [HomeServiceRow]
 }
 
 /// Big banner: backdrop, logo (or title), facts, overview, Play/More info
@@ -101,6 +136,8 @@ struct Hero: View {
             .padding(.horizontal, 90).padding(.bottom, 60)
         }
         .frame(height: 820)
+        // up from a card far to the right in the first row lands here too (the buttons sit on the left)
+        .focusSection()
     }
 
     private var facts: String {

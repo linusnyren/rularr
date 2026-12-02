@@ -96,6 +96,9 @@ struct Row<Content: View>: View {
                     .padding(.horizontal, 90)
                     .padding(.vertical, 30)
             }
+            // the whole row is one target for up/down: from any card you reach the row above or below, even when
+            // there's no card straight above (a shorter row, or a long row scrolled far to the right)
+            .focusSection()
         }
     }
 }
@@ -144,13 +147,25 @@ extension View {
     /// The common navigation destinations for every tab
     func rularrDestinations() -> some View {
         navigationDestination(for: Route.self) { r in
-            switch r {
-            case .item(let i): DetailView(item: i)
-            case .seerr(let type, let id): SeerrDetailView(type: type, tmdbId: id)
-            case .person(let name, let tmdb): PersonView(name: name, tmdbId: tmdb)
-            case .browse(let e): BrowseGridView(entry: e)
+            Group {
+                switch r {
+                case .item(let i): DetailView(item: i)
+                case .seerr(let type, let id): SeerrDetailView(type: type, tmdbId: id)
+                case .person(let name, let tmdb): PersonView(name: name, tmdbId: tmdb)
+                case .browse(let e): BrowseGridView(entry: e)
+                }
             }
+            .modifier(BackGoesBack())
         }
+    }
+}
+
+/// Menu/Back on a page you've gone into always goes back one page. Left to the system, a press while the page has
+/// nothing focused yet (still loading) went to tvOS instead – and that leaves the app for the Home Screen.
+struct BackGoesBack: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        content.onExitCommand { dismiss() }
     }
 }
 
