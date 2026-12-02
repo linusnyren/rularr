@@ -15,6 +15,7 @@ const hls = require('./hls');
 const createPlugins = require('./plugins');
 const createAdmin = require('./admin');
 const createSubprep = require('./subprep');
+const createSubOcr = require('./subocr');
 const createShowcase = require('./showcase');
 const createRatings = require('./ratings');
 const createFed = require('./fed');
@@ -861,6 +862,8 @@ async function activityApi(req, res, s) {
 
 const admin = createAdmin({ config, send, readBody });
 const subprep = createSubprep({ CFG });
+// picture-only subtitles (Blu-ray PGS) in a user's language → text subtitles with OCR, next to the file
+const subocr = createSubOcr({ CFG, quiet: subprep.quiet });
 const fed = createFed({ CFG, jfApi, jellyfinProxy, send, readJson, readBody, VERSION });
 // UPnP: read the public address regularly; open the port only when sharing is in use and there's no domain set up
 // (with a domain, the port is assumed to be forwarded already)
@@ -962,6 +965,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/ratings') return await ratings.handle(req, res, url, send);
       if (p.startsWith('/api/cast/')) return await castApi(req, res, s, p.slice('/api/cast'.length), url);
       if (p === '/api/admin/subprep') return s.isAdmin ? send(res, 200, subprep.status()) : send(res, 403, { error: 'Kräver administratör' });
+      if (p === '/api/admin/subocr') return s.isAdmin ? send(res, 200, subocr.status()) : send(res, 403, { error: 'Kräver administratör' });
       if (p === '/api/admin/plugins' || p.startsWith('/api/admin/plugins/')) {
         if (!s.isAdmin) return send(res, 403, { error: 'Kräver administratör' });
         return await plugins.handle(req, res, send, readJson, p.slice('/api/admin/plugins'.length));

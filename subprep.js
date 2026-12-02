@@ -119,5 +119,7 @@ module.exports = function createSubprep({ CFG, log = console.log }) {
 
   setTimeout(loop, 90e3);
   setInterval(loop, 10 * 60e3);   // new downloads are found within 10 minutes (loop() returns at once if busy)
-  return { status: () => ({ ...status }), prioritize, run: loop, streaming: () => { lastStream = Date.now(); } };
+  // other background work (subocr.js) follows the same rule: only while nobody is watching
+  const quiet = async () => nightTime() && !(await someoneWatching());
+  return { status: () => ({ ...status }), prioritize, run: loop, quiet, streaming: () => { lastStream = Date.now(); } };
 };
