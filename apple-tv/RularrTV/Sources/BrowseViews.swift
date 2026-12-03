@@ -216,7 +216,9 @@ struct SeerrDetailView: View {
                 if let r = myRequest, r.phase != .ready {
                     RequestStatus(request: r).frame(width: UI.s(520))
                 }
-                if type == "tv", libraryItem == nil, !requestableSeasons.isEmpty, (status ?? 0) < 5 { seasonPicker }
+                // a series: the seasons still missing can always be requested – also when other seasons are already
+                // requested or in the library (Seerr then marks the whole series as requested/partly available)
+                if type == "tv", !requestableSeasons.isEmpty { seasonPicker }
                 if type == "tv" { SeriesUpcoming(tmdbId: String(tmdbId), inset: 0) }
                 HStack(spacing: UI.s(24)) {
                     if let it = libraryItem {
@@ -224,6 +226,13 @@ struct SeerrDetailView: View {
                         Button { playing = it } label: { Label(it.resumeTicks > 0 ? L("Resume") : L("Play"), systemImage: "play.fill") }
                             .accessibilityIdentifier("seerr-play")
                         NavigationLink(value: Route.item(it)) { Label(L("More info"), systemImage: "info.circle") }
+                    }
+                    if type == "tv", !requestableSeasons.isEmpty {
+                        Button { Task { await request() } } label: { Label(L("Request"), systemImage: "plus") }
+                            .disabled(pickedSeasons.isEmpty)
+                            .accessibilityIdentifier("seerr-request")
+                    } else if libraryItem != nil {
+                        EmptyView()
                     } else if let s = status, s >= 5 {
                         Label(L("In the library"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else if let s = status, s >= 2 {
@@ -267,7 +276,12 @@ struct SeerrDetailView: View {
     /// Seasons that can still be requested (not in the library, not already requested), season 0 (extras) left out
     private var requestableSeasons: [(number: Int, name: String)] {
         let infoSeasons = ((d["mediaInfo"] as? [String: Any])?["seasons"] as? [[String: Any]]) ?? []
-        let taken = Set(infoSeasons.compactMap { s -> Int? in ((s["status"] as? Int) ?? 0) >= 2 ? s["seasonNumber"] as? Int : nil })
+        var taken = Set(infoSeasons.compactMap { s -> Int? in ((s["status"] as? Int) ?? 0) >= 2 ? s["seasonNumber"] as? Int : nil })
+        // seasons requested but not downloaded yet only show up in the requests (not declined = status 3)
+        let requests = ((d["mediaInfo"] as? [String: Any])?["requests"] as? [[String: Any]]) ?? []
+        for r in requests where (r["status"] as? Int) != 3 {
+            for s in (r["seasons"] as? [[String: Any]]) ?? [] { if let n = s["seasonNumber"] as? Int { taken.insert(n) } }
+        }
         return ((d["seasons"] as? [[String: Any]]) ?? []).compactMap { s in
             guard let n = s["seasonNumber"] as? Int, n > 0, !taken.contains(n) else { return nil }
             return (n, s["name"] as? String ?? L("Season %d", n))
@@ -320,7 +334,9 @@ struct SeerrDetailView: View {
             var body: [String: Any] = ["mediaType": type, "mediaId": tmdbId]
             if type == "tv" { body["seasons"] = pickedSeasons.sorted() }
             _ = try await api.data("/api/seerr/request", method: "POST", body: body)
-            status = 2
+            status = max(status ?? 0, 2)
+            pickedSeasons = []
+            await load()      // Seerr's view again: the seasons just requested are no longer offered
             if let p: RequestPage = try? await api.get("/api/seerr/requests?mine=1&take=50") {
                 myRequest = p.results.first { $0.media.tmdbId == tmdbId && $0.type == type }
             }

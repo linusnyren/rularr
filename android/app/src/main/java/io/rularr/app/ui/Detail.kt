@@ -225,7 +225,9 @@ fun SeerrDetailScreen(nav: NavHostController, type: String, tmdbId: Int) {
     val j = d ?: return
     val tv = isTv()
     // seasons that can still be requested (not in the library, not already requested), extras left out
-    val taken = j.obj("mediaInfo")?.arr("seasons").orEmpty().filter { (it.int("status") ?: 0) >= 2 }.mapNotNull { it.int("seasonNumber") }.toSet()
+    // seasons in the library/on their way, plus seasons requested but not downloaded yet (only in the requests; 3 = declined)
+    val taken = j.obj("mediaInfo")?.arr("seasons").orEmpty().filter { (it.int("status") ?: 0) >= 2 }.mapNotNull { it.int("seasonNumber") }.toSet() +
+        j.obj("mediaInfo")?.arr("requests").orEmpty().filter { it.int("status") != 3 }.flatMap { r -> r.arr("seasons").mapNotNull { it.int("seasonNumber") } }
     val requestable = j.arr("seasons").mapNotNull { s -> s.int("seasonNumber")?.takeIf { it > 0 && it !in taken }?.let { it to (s.str("name") ?: L("Season %d", it)) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
         item {
@@ -242,7 +244,8 @@ fun SeerrDetailScreen(nav: NavHostController, type: String, tmdbId: Int) {
                     Text(r.statusText(), color = Theme.accent, fontWeight = FontWeight.Bold)
                     r.progress?.let { p -> ProgressBar(p, Modifier.width(260.dp)) }
                 }
-                if (type == "tv" && libraryItem == null && requestable.isNotEmpty() && (status ?: 0) < 5) {
+                // a series: the missing seasons can always be requested, also when others are requested or in the library
+                if (type == "tv" && requestable.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (requestable.size > 1) item {
                             val all = picked.size == requestable.size
@@ -253,14 +256,12 @@ fun SeerrDetailScreen(nav: NavHostController, type: String, tmdbId: Int) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val li = libraryItem
+                    if (li != null) {
+                        RButton(if (li.resumeTicks > 0) L("Resume") else L("Play"), Icons.Filled.PlayArrow, primary = true, tag = "seerr-play") { nav.play(li) }
+                        RButton(L("More info"), Icons.Filled.Info) { nav.openItem(li) }
+                    }
                     when {
-                        li != null -> {
-                            RButton(if (li.resumeTicks > 0) L("Resume") else L("Play"), Icons.Filled.PlayArrow, primary = true, tag = "seerr-play") { nav.play(li) }
-                            RButton(L("More info"), Icons.Filled.Info) { nav.openItem(li) }
-                        }
-                        (status ?: 0) >= 5 -> Text("✓ " + L("In the library"), color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold)
-                        (status ?: 0) >= 2 -> RButton(L("Requested"), Icons.Filled.Schedule, enabled = false) {}
-                        else -> RButton(L("Request"), Icons.Filled.Add, primary = true, tag = "seerr-request",
+                        type == "tv" && requestable.isNotEmpty() || li == null && (status ?: 0) < 2 -> RButton(L("Request"), Icons.Filled.Add, primary = li == null, tag = "seerr-request",
                             enabled = !(type == "tv" && requestable.isNotEmpty() && picked.isEmpty())) {
                             scope.launch {
                                 try {
@@ -268,11 +269,15 @@ fun SeerrDetailScreen(nav: NavHostController, type: String, tmdbId: Int) {
                                         put("mediaType", type); put("mediaId", tmdbId)
                                         if (type == "tv") putJsonArray("seasons") { picked.sorted().forEach { add(it) } }
                                     })
-                                    status = 2; refreshRequest()
+                                    status = maxOf(status ?: 0, 2); picked = emptySet(); refreshRequest()
+                                    d = runCatching { api.obj("/api/seerr/$type/$tmdbId") }.getOrNull() ?: d   // the requested seasons drop out
                                     message = L("Requested – it will show up in the library when it's ready")
                                 } catch (e: Exception) { message = e.message ?: e.toString() }
                             }
                         }
+                        li != null -> {}
+                        (status ?: 0) >= 5 -> Text("✓ " + L("In the library"), color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold)
+                        else -> RButton(L("Requested"), Icons.Filled.Schedule, enabled = false) {}
                     }
                 }
                 if (message.isNotEmpty()) Text(message, color = Color.Gray)
