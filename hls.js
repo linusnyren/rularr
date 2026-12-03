@@ -39,7 +39,9 @@ function rewriteMaster(text, { appleTv, query, itemId }) {
       // the copied stream is killed and everything stalls. They tone-map HDR themselves: keep only the original.
       if (kept++ === 0) {
         if (subLine) out.push(subLine);
-        out.push(peakBandwidth(subLine && !/SUBTITLES=/.test(l) ? l + ',SUBTITLES="subs"' : l), lines[i + 1]);
+        // a copied remux peaks far above its average; video Jellyfin encodes itself stays close to its target
+        const encoded = /Video\w*NotSupported|VideoRange|VideoBitDepth|VideoLevel|VideoProfile/.test(query.get('TranscodeReasons') || '');
+        out.push(peakBandwidth(subLine && !/SUBTITLES=/.test(l) ? l + ',SUBTITLES="subs"' : l, encoded ? 1.5 : 3), lines[i + 1]);
       }
       i++;
     } else if (l.startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES')) {
@@ -63,10 +65,10 @@ function rewriteMaster(text, { appleTv, query, itemId }) {
  * reports "Segment exceeds specified bandwidth for variant" and stops, or drops the sound. Declare 3× the average
  * as the peak; AVERAGE-BANDWIDTH keeps the real average.
  */
-function peakBandwidth(line) {
+function peakBandwidth(line, factor = 3) {
   const avg = Number((line.match(/AVERAGE-BANDWIDTH=(\d+)/) || [])[1] || (line.match(/[:,]BANDWIDTH=(\d+)/) || [])[1] || 0);
   if (!avg) return line;
-  const peak = Math.min(avg * 3, 400e6);
+  const peak = Math.min(avg * factor, 400e6);
   let out = line.replace(/([:,])BANDWIDTH=\d+/, `$1BANDWIDTH=${Math.round(peak)}`);
   if (!/AVERAGE-BANDWIDTH=/.test(out)) out = out.replace(/([:,]BANDWIDTH=\d+)/, `$1,AVERAGE-BANDWIDTH=${avg}`);
   return out;

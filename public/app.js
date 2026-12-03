@@ -960,6 +960,9 @@ if (window.WebKitPlaybackTargetAvailabilityEvent) {
     // are HLS renditions in the stream (marked for the Apple TV by the server), so they follow along.
     if (wireless && P.ms && !P.hlsSubs && P.subIndex >= 0) toast('Undertexterna följer inte med till Apple TV för den här filen');
     if (!wireless && P.ms) setTimeout(applySubtitleTrack, 500);   // back on the device: our <track> again
+    AP.since = wireless ? Date.now() : 0; AP.lastT = -1; AP.stuck = 0; AP.progressed = false;
+    // the fallback was only for the receiver – on the phone again, back to the original
+    if (!wireless && P.airplayCompat && P.ms) { P.airplayCompat = false; diag('AIRPLAY off → original stream'); reloadAt(video.currentTime); }
   });
 }
 // ---- what can this device do? ----
@@ -1014,7 +1017,31 @@ function widthCap() {
   const w = QUALITY[effLevel()].width;
   return w ? [{ Condition: 'LessThanEqual', Property: 'Width', Value: String(w), IsRequired: true }] : [];
 }
+// AirPlay fallback: a receiver that isn't an Apple TV (Samsung, LG, Sony … with AirPlay 2) can't take what the
+// phone itself plays – HEVC/Dolby Vision, Apple Lossless, MP4 files with their index at the end. When it fails,
+// the stream switches to what every AirPlay receiver plays: HLS with H.264 (SDR, tone-mapped by Quick Sync) and
+// AAC 5.1 – at the same bitrate as before (MaxStreamingBitrate unchanged; Jellyfin never goes above the source).
+function airplayProfile(maxBitrate) {
+  const subs = [{ Format: 'vtt', Method: 'Hls' }, { Format: 'ass', Method: 'External' }, { Format: 'ssa', Method: 'External' },
+    ...IMAGE_SUBS.map(f => ({ Format: f, Method: 'External' }))];
+  return {
+    MaxStreamingBitrate: maxBitrate, MaxStaticBitrate: maxBitrate, MusicStreamingTranscodingBitrate: 384000,
+    DirectPlayProfiles: [],
+    TranscodingProfiles: [{ Container: 'mp4', Type: 'Video', Protocol: 'hls', Context: 'Streaming', VideoCodec: 'h264',
+      AudioCodec: 'aac', MaxAudioChannels: '6', MinSegments: '2', BreakOnNonKeyFrames: true }],
+    ContainerProfiles: [],
+    CodecProfiles: [{ Type: 'Video', Codec: 'h264', Conditions: [
+      { Condition: 'EqualsAny', Property: 'VideoProfile', Value: 'high|main', IsRequired: false },   // else Jellyfin labels it Baseline
+      { Condition: 'LessThanEqual', Property: 'VideoLevel', Value: '52', IsRequired: false },
+      { Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false },
+      { Condition: 'EqualsAny', Property: 'VideoRangeType', Value: 'SDR', IsRequired: false },
+      ...widthCap(),
+    ] }],
+    SubtitleProfiles: subs,
+  };
+}
 function deviceProfile(maxBitrate) {
+  if (P.airplayCompat) return airplayProfile(maxBitrate);
   const hq = maxBitrate >= 20000000;
   const selSub = P.item && (P.item.MediaStreams || []).find(s => s.Type === 'Subtitle' && s.Index === P.subIndex);
   const burnImage = !!(selSub && IMAGE_SUBS.includes((selSub.Codec || '').toLowerCase()));
@@ -1132,6 +1159,7 @@ async function playItem(itemId, { startTicks, peer = null } = {}) {
     $('#pCast').hidden = !!peer;         // TV casting uses our own Jellyfin
     P.audioIndex = null;
     P.subIndex = null;
+    P.airplayCompat = false;
     $('#player').hidden = false;
     document.body.style.overflow = 'hidden';
     if (wasHidden) pushOverlay('player', () => closePlayer());
@@ -1149,13 +1177,16 @@ async function playItem(itemId, { startTicks, peer = null } = {}) {
 
 async function loadStream(startSec) {
   const item = P.item;
+  // the AirPlay fallback re-encodes at the source's own bitrate – not more (Jellyfin aims at the ceiling when it encodes)
+  const src = (item.MediaSources && item.MediaSources[0] && item.MediaSources[0].Bitrate) || 0;
+  const maxBitrate = P.airplayCompat && src ? Math.min(P.bitrate, src) : P.bitrate;
   const body = {
     UserId: uid(),
-    MaxStreamingBitrate: P.bitrate,
+    MaxStreamingBitrate: maxBitrate,
     AutoOpenLiveStream: true,
-    EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true,
+    EnableDirectPlay: !P.airplayCompat, EnableDirectStream: true, EnableTranscoding: true,
     AllowVideoStreamCopy: true, AllowAudioStreamCopy: true,
-    DeviceProfile: deviceProfile(P.bitrate),
+    DeviceProfile: deviceProfile(maxBitrate),
     // Jellyfin 12 only respects the chosen audio/subtitle track (even "none") when MediaSourceId is given
     MediaSourceId: (item.MediaSources && item.MediaSources[0] && item.MediaSources[0].Id) || item.Id,
   };
@@ -1533,7 +1564,29 @@ function flushDiag() {
   fetch('/api/clientlog', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) }).catch(() => {});
 }
 ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'pause', 'ended', 'emptied', 'abort', 'suspend'].forEach(ev => video.addEventListener(ev, () => diag(ev)));
-video.addEventListener('error', () => diag(`ERROR code=${video.error && video.error.code} ${video.error && video.error.message}`));
+video.addEventListener('error', () => {
+  diag(`ERROR code=${video.error && video.error.code} ${video.error && video.error.message}`);
+  if (video.webkitCurrentPlaybackTargetIsWireless) airplayFallback('decode error on the receiver');
+});
+// ---- AirPlay fallback (see airplayProfile) ----
+const AP = { since: 0, lastT: -1, stuck: 0, progressed: false };
+function airplayFallback(why) {
+  if (!P.item || !P.ms || P.airplayCompat || P.reloading) return;
+  P.airplayCompat = true;
+  diag(`AIRPLAY FALLBACK (${why}) → H.264/AAC, same bitrate`);
+  toast('TV:n klarar inte originalformatet – byter till H.264/AAC i samma kvalitet');
+  reloadAt(video.currentTime);
+}
+video.addEventListener('loadstart', () => { AP.lastT = -1; AP.stuck = 0; AP.progressed = false; });
+setInterval(() => {
+  if (!P.item || !P.ms || P.airplayCompat || P.reloading || !video.webkitCurrentPlaybackTargetIsWireless || video.paused) { AP.stuck = 0; return; }
+  if (Math.abs(video.currentTime - AP.lastT) < 0.1) AP.stuck += 1;
+  else { if (AP.lastT >= 0) AP.progressed = true; AP.stuck = 0; }
+  AP.lastT = video.currentTime;
+  // A big 4K file takes Jellyfin 10–15 s to get going, also for an Apple TV that plays the original fine – so at
+  // the start the receiver gets 40 s; once its picture has run, 15 s without progress means it can't continue.
+  if (AP.stuck >= (AP.progressed ? 5 : 13)) airplayFallback(`no progress for ${AP.stuck * 3} s`);
+}, 3000);
 let diagLastT = -1;
 setInterval(() => { if (P.item && !video.paused) { if (Math.abs(video.currentTime - diagLastT) < 0.1) diag('STALLED'); diagLastT = video.currentTime; } }, 3000);
 window.addEventListener('pagehide', flushDiag);
@@ -1556,6 +1609,7 @@ video.addEventListener('playing', () => { if (!ABR.started) { ABR.started = true
 }));
 setInterval(() => {
   if (!P.item || !P.ms || P.reloading || P.quality !== 'auto' || video.paused) return;
+  if (video.webkitCurrentPlaybackTargetIsWireless && !P.airplayCompat) return;   // AirPlay: the format fallback first
   const now = Date.now();
   if (!ABR.started || now < ABR.graceUntil) return;
   ABR.stalls = ABR.stalls.filter(s => now - s.at < 60000);
