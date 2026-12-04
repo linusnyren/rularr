@@ -127,6 +127,17 @@ final class AppTests: XCTestCase {
                 shot("08b-network")
                 goBack(); sleep(2)
                 XCTAssertTrue(network.waitForExistence(timeout: 10), "back from a network page didn't return to Discover")
+                // a series with season 1 already requested: the other seasons can still be requested
+                let series = app.buttons["seerr-503"].firstMatch
+                for _ in 0..<6 where !(series.exists && series.isHittable) { app.swipeDown(); sleep(1) }
+                if series.waitForExistence(timeout: 10) {
+                    series.tap(); sleep(3)
+                    shot("08c-series-more-seasons")
+                    XCTAssertTrue(app.buttons["seerr-request"].waitForExistence(timeout: 10), "no Request button on a partly requested series")
+                    XCTAssertTrue(app.buttons["Season 2"].exists, "season 2 not offered")
+                    XCTAssertFalse(app.buttons["Season 1"].exists, "season 1 (already requested) offered again")
+                    goBack(); sleep(2)
+                } else { XCTFail("series card seerr-503 not found on Discover") }
             }
         }
     }

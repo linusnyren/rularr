@@ -180,7 +180,10 @@ function jellyfin(req, res, sub, q, peer) {
 
 const SEERR = ['Ocean Clock', 'The Lantern Year', 'Small Hours', 'Iron Meadow', 'Ninth Floor', 'Blue Summit'].map((title, k) => ({
   id: 501 + k, mediaType: k % 3 === 2 ? 'tv' : 'movie', title, name: title, posterPath: null, overview: 'A fictional title from the mock server.',
-  releaseDate: `202${k}-05-01`, voteAverage: 7 + k * 0.2, mediaInfo: k === 1 ? { status: 2 } : k === 4 ? { status: 5 } : null,
+  releaseDate: `202${k}-05-01`, voteAverage: 7 + k * 0.2,
+  // Small Hours (503, a series): season 1 requested but not downloaded yet – Seerr then has it only in the requests,
+  // and the whole series reads "processing"; seasons 2 and 3 must still be requestable
+  mediaInfo: k === 1 ? { status: 2 } : k === 4 ? { status: 5 } : k === 2 ? { status: 3, seasons: [], requests: [{ status: 2, seasons: [{ seasonNumber: 1 }] }] } : null,
 }));
 
 http.createServer((req, res) => {
