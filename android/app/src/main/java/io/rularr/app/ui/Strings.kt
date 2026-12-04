@@ -26,7 +26,7 @@ private val SV = mapOf(
     "Requested – it will show up in the library when it's ready" to "Önskad – den dyker upp i biblioteket när den är klar",
     "Ready to watch" to "Klar att se", "Partly available" to "Delvis tillgänglig", "Declined" to "Nekad", "Failed" to "Misslyckades",
     "Waiting for approval" to "Väntar på godkännande", "Looking for it" to "Letar", "On its way" to "På väg",
-    "Today %s" to "Idag %s", "Tomorrow %s" to "Imorgon %s", "Nothing here right now." to "Inget här just nu.",
+    "Today %s" to "Idag %s", "%s left" to "%s kvar", "Tomorrow %s" to "Imorgon %s", "Nothing here right now." to "Inget här just nu.",
     "Choose your Rularr server" to "Välj din Rularr-server", "Looking for Rularr on your network…" to "Letar efter Rularr i ditt nätverk…",
     "Or type the address, e.g. 192.168.1.2:8585" to "Eller skriv adressen, t.ex. 192.168.1.2:8585", "Connect" to "Anslut",
     "That doesn't look like an address" to "Det där ser inte ut som en adress",

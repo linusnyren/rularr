@@ -243,6 +243,7 @@ fun SeerrDetailScreen(nav: NavHostController, type: String, tmdbId: Int) {
                 myRequest?.takeIf { it.phase != MediaRequest.Phase.Ready }?.let { r ->
                     Text(r.statusText(), color = Theme.accent, fontWeight = FontWeight.Bold)
                     r.progress?.let { p -> ProgressBar(p, Modifier.width(260.dp)) }
+                    r.timeLeftText()?.let { Text(L("%s left", it), color = Color.Gray, style = MaterialTheme.typography.bodySmall) }
                 }
                 // a series: the missing seasons can always be requested, also when others are requested or in the library
                 if (type == "tv" && requestable.isNotEmpty()) {

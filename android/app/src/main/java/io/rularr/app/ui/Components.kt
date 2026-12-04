@@ -146,6 +146,12 @@ fun Badge(text: String, color: Color, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelSmall, color = Color.Black, fontWeight = FontWeight.Bold)
 }
 
+/** "12 min" / "1 h 5 min" / "2 d 3 h" */
+fun MediaRequest.timeLeftText(): String? = secondsLeft?.let { s ->
+    val m = (s / 60).toInt()
+    when { m >= 1440 -> "${m / 1440} d ${(m % 1440) / 60} h"; m >= 60 -> "${m / 60} h ${m % 60} min"; else -> "${maxOf(1, m)} min" }
+}
+
 fun MediaRequest.statusText(): String = when (phase) {
     MediaRequest.Phase.Ready -> L("Ready to watch")
     MediaRequest.Phase.Partly -> L("Partly available")
@@ -171,6 +177,9 @@ fun RequestCard(r: MediaRequest, open: (MediaRequest) -> Unit) {
                     Text(r.statusText(), style = MaterialTheme.typography.labelSmall, maxLines = 2)
                 }
                 r.progress?.let { if (r.phase == MediaRequest.Phase.Coming) ProgressBar(it, Modifier.padding(top = 4.dp)) }
+                if (r.phase == MediaRequest.Phase.Coming) r.timeLeftText()?.let {
+                    Text(L("%s left", it), style = MaterialTheme.typography.labelSmall, color = Color.LightGray, modifier = Modifier.padding(top = 2.dp))
+                }
             }
         }
         CardTitle(r.title ?: "", w)
