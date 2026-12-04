@@ -7,3 +7,4 @@ installer/node_modules/
 apple-tv/RularrTV.xcodeproj/
 apple-tv/build/
 apple-tv/RularrTV/Info.plist
+.deploy-2359.sh
