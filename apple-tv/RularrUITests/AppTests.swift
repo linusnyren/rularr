@@ -41,21 +41,44 @@ final class AppTests: XCTestCase {
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
     }
 
+    /// iOS's own prompts on top of the app – "Save Password?" after a password sign-in (newer simulators show it)
+    /// belongs to the system, not the app: dismiss it wherever it is
+    private func dismissSystemPrompts(for seconds: Int = 6, until done: () -> Bool = { false }) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<seconds {
+            for host in [app, springboard] {
+                for label in ["Not Now", "Inte nu"] {
+                    let b = host.buttons[label].firstMatch
+                    if b.exists && b.isHittable { b.tap(); sleep(1) }
+                }
+            }
+            if done() { return }
+            sleep(1)
+        }
+    }
+
     func testWalkthrough() {
         launch()
 
         // 1. sign in with a password (the default on iPhone/iPad – no code to approve on "the phone")
         let user = app.textFields["sign-in-username"]
-        XCTAssertTrue(user.waitForExistence(timeout: 30), "password sign-in not shown")
+        // a cold simulator sometimes misses the very first answer from the mock server ("Can't reach Rularr")
+        for _ in 0..<3 where !user.waitForExistence(timeout: 20) {
+            let retry = app.buttons["Try again"].firstMatch
+            if retry.exists { retry.tap() } else { break }
+        }
+        XCTAssertTrue(user.waitForExistence(timeout: 15), "password sign-in not shown")
         shot("01-sign-in")
         user.tap(); user.typeText("demo")
         let pass = app.secureTextFields["sign-in-password"]
         pass.tap(); pass.typeText("demo")
         app.buttons["sign-in-button"].tap()
+        dismissSystemPrompts(for: 8) { [app] in app.staticTexts["Continue watching"].exists && !app.buttons["Not Now"].exists }
 
         // 2. home: banner, rows, the server's "Popular on …" rows
         XCTAssertTrue(app.staticTexts["Continue watching"].waitForExistence(timeout: 40), "home not shown")
         sleep(3)
+        dismissSystemPrompts(for: 3)       // the prompt can come a moment after home appears
         shot("02-home")
         for _ in 0..<6 where !app.staticTexts["Popular on Fjord+"].exists { app.swipeUp(); sleep(1) }
         XCTAssertTrue(app.staticTexts["Popular on Fjord+"].exists, "streaming-service rows missing")
