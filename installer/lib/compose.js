@@ -148,6 +148,8 @@ function generate(a) {
   if (!vol) L.push('      PUID: ${PUID}', '      PGID: ${PGID}');   // same owner for Rularr's data as the rest of the stack
   if (hostNet) L.push(`      PORT: "${P('rularr')}"`);
   else if (a.hostIp) L.push(`      PUBLIC_URL: http://${a.hostIp}:${P('rularr')}`);
+  // Sonarr/Radarr call Rularr when a download is imported (subtitles ready at once) – on the stack's network by name
+  if (!hostNet && (on('radarr') || on('sonarr'))) L.push('      RULARR_HOOK_URL: http://rularr:8585');
   if (on('seerr')) L.push(`      SEERR_URL: ${svcUrl('seerr', 5055)}`);
   if (qbOn) L.push(`      QBIT_URL: ${hostNet ? `http://127.0.0.1:${P('qbittorrent')}` : `http://${qbHost}:8080`}`, '      QBIT_USER: ${ADMIN_USER}', '      QBIT_PASS: ${QBIT_PASSWORD}');
   if (useDeluge) L.push(`      DELUGE_URL: ${hostNet ? `http://127.0.0.1:${P('deluge')}` : `http://${delugeHost}:8112`}`, '      DELUGE_PASS: ${QBIT_PASSWORD}');

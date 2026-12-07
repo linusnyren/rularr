@@ -53,20 +53,22 @@ module.exports = function createArrHooks({ CFG, subprep, subocr, log = console.l
     const t = await r.text();
     return t ? JSON.parse(t) : null;
   };
-  // Sonarr/Radarr see the library as /data/media/…, Jellyfin as /media/… – the part from "/media/" on is the same
-  const jfPath = p => p.includes('/media/') ? '/media/' + p.split('/media/').slice(1).join('/media/') : p;
+  // Sonarr/Radarr and Jellyfin may mount the library differently (/data/media/… here, /media/… there): the part
+  // after "/media/" is the same, so compare that, and offer Jellyfin both spellings of the path
+  const tail = p => { const i = (p || '').indexOf('/media/'); return i >= 0 ? p.slice(i + 7) : p || ''; };
+  const jfPaths = p => [...new Set([p, '/media/' + tail(p), '/data/media/' + tail(p)])];
 
   /** the Jellyfin item for an imported file: by provider id and episode number, then checked against the path */
   async function findItem(ev, file) {
     const users = await jf('/Users');
     const uid = (users.find(u => u.Policy?.IsAdministrator) || users[0]).Id;
-    const want = jfPath(file);
+    const want = tail(file);
     const pathOf = it => ((it.MediaSources || [])[0] || {}).Path || it.Path || '';
     if (ev.movie) {
       const ids = [ev.movie.tmdbId && `Tmdb.${ev.movie.tmdbId}`, ev.movie.imdbId && `Imdb.${ev.movie.imdbId}`].filter(Boolean);
       for (const id of ids) {
         const r = await jf(`/Items?userId=${uid}&Recursive=true&IncludeItemTypes=Movie&AnyProviderIdEquals=${id}&Fields=MediaSources,Path`);
-        const hit = r.Items.find(it => pathOf(it) === want);
+        const hit = r.Items.find(it => tail(pathOf(it)) === want);
         if (hit) return hit.Id;
       }
       return null;
@@ -77,7 +79,7 @@ module.exports = function createArrHooks({ CFG, subprep, subocr, log = console.l
       const r = await jf(`/Items?userId=${uid}&Recursive=true&IncludeItemTypes=Series&AnyProviderIdEquals=${id}`);
       for (const series of r.Items) {
         const eps = await jf(`/Shows/${series.Id}/Episodes?userId=${uid}&Fields=MediaSources,Path`);
-        const hit = eps.Items.find(it => pathOf(it) === want);
+        const hit = eps.Items.find(it => tail(pathOf(it)) === want);
         if (hit) return hit.Id;
       }
     }
@@ -95,7 +97,7 @@ module.exports = function createArrHooks({ CFG, subprep, subocr, log = console.l
     const unique = [...new Set(files.filter(Boolean))];
     if (!unique.length) return;
     // Jellyfin: look at these files now
-    await jf('/Library/Media/Updated', { method: 'POST', body: JSON.stringify({ Updates: unique.map(p => ({ Path: jfPath(p), UpdateType: 'Created' })) }) }).catch(() => {});
+    await jf('/Library/Media/Updated', { method: 'POST', body: JSON.stringify({ Updates: unique.flatMap(jfPaths).map(p => ({ Path: p, UpdateType: 'Created' })) }) }).catch(() => {});
     for (const file of unique) {
       let id = null;
       for (let i = 0; i < 30 && !id; i++) {           // up to 5 minutes for Jellyfin to add it
