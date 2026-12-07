@@ -1,7 +1,21 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 – 2026-12-07
 
+- **Subtitles ready the moment a download is imported**: Rularr adds a "Rularr" webhook to Sonarr and Radarr; on
+  every import Jellyfin is told about the file at once and its subtitles are prepared first in the queue (the
+  periodic scans remain as fallback)
+- **Picture-only subtitles (Blu-ray PGS) read with OCR** into `<video>.<lang>.srt` in each user's subtitle language,
+  automatically, while nobody is watching (needs the Docker socket)
+- **Series download in watching order**: in a season pack in qBittorrent the next unfinished episode gets maximum
+  priority and the one after it high; single-episode torrents of a series are queued earliest first
+- **AirPlay to non-Apple TVs** (Samsung, LG, Sony …): on a decode error or no progress the web player switches to
+  H.264 SDR + AAC 5.1 at the source's own bitrate, and back to the original when AirPlay ends
+- **Android phones, tablets and Android TV** (`android/`, Compose + Media3): home, library, search, discover and
+  requests with progress and time left, details and playback with a device profile from the device's decoders
+- **Request more seasons** of a series that's already partly requested or in the library (all apps)
+- **Fixed:** high-bitrate 4K remuxes stopped on Apple TV ("Segment exceeds specified bandwidth") – HLS playlists now
+  declare the peak bandwidth
 - **"Popular on …" per streaming service** on the Apple TV Home screen (with "See all") and as chips in the web
   app's Discover – which services is decided by the server (settings `homeServices`, `watchRegion`, default Netflix,
   HBO Max, Amazon Prime Video, Apple TV in SE), matched exactly against TMDb's provider list; the apps name nothing
@@ -9,7 +23,7 @@
   `/discover/movies` and `/discover/tv` as the original language; no longer sent there
 - **Apple TV:** Back on a network/genre page no longer leaves the app; moving up/down between rows always works
   (focus sections), also from far right in a long row up to the banner
-- **iPhone and iPad app** (`ios/`, SwiftUI, iOS 18+): the Apple TV app's home, library (incl. friends'), search,
+- **iPhone and iPad app** (`apple-tv/`, scheme Rularr, SwiftUI, every iPhone incl. iPhone Duo, iPad): the Apple TV app's home, library (incl. friends'), search,
   discover/requests, details and AVPlayer playback (same device profile, AirPlay, Picture in Picture, Audio and
   Subtitles menu) – plus **the web app's whole settings area for administrators**: overview of every service,
   users (permissions, Seerr rights, passwords), library sharing (invite, join, per-friend libraries), connections,
