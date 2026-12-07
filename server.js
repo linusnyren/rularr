@@ -17,6 +17,7 @@ const createAdmin = require('./admin');
 const createSubprep = require('./subprep');
 const createSubOcr = require('./subocr');
 const createEpisodePrio = require('./episodeprio');
+const createArrHooks = require('./arrhooks');
 const createShowcase = require('./showcase');
 const createRatings = require('./ratings');
 const createFed = require('./fed');
@@ -49,6 +50,7 @@ function applyConfig() {
     qbit: s.qbittorrent.enabled ? s.qbittorrent.url : '', qbitUser: s.qbittorrent.username, qbitPass: s.qbittorrent.password,
     deluge: s.deluge && s.deluge.enabled && !s.qbittorrent.enabled ? s.deluge.url : '', delugePass: s.deluge && s.deluge.password,
     sonarr: s.sonarr && s.sonarr.enabled !== false && s.sonarr.apiKey ? s.sonarr.url : '', sonarrKey: s.sonarr && s.sonarr.apiKey,
+    radarr: s.radarr && s.radarr.enabled !== false && s.radarr.apiKey ? s.radarr.url : '', radarrKey: s.radarr && s.radarr.apiKey,
     haUrl: s.homeassistant.enabled ? s.homeassistant.url : '', haToken: s.homeassistant.token,
     publicUrl: (e.general.lanUrl || `http://${lanIp()}:${CFG.port}`).replace(/\/+$/, ''),
     publicHost: (e.general.publicHost || '').toLowerCase(),
@@ -867,6 +869,8 @@ const subprep = createSubprep({ CFG });
 const subocr = createSubOcr({ CFG, quiet: subprep.quiet });
 // series download in watching order: the next episode first (qBittorrent only)
 const episodeprio = createEpisodePrio({ qbFetch, enabled: () => !!(CFG.qbit && CFG.qbitUser) });
+// Sonarr/Radarr tell Rularr about every import → Jellyfin and the subtitles at once (not at the next scan)
+const arrhooks = createArrHooks({ CFG, subprep, subocr });
 const fed = createFed({ CFG, jfApi, jellyfinProxy, send, readJson, readBody, VERSION });
 // UPnP: read the public address regularly; open the port only when sharing is in use and there's no domain set up
 // (with a domain, the port is assumed to be forwarded already)
@@ -910,6 +914,7 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (p === '/api/health') return send(res, 200, { ok: true });
+    if (p === '/api/hooks/arr' && req.method === 'POST') return await arrhooks.request(req, res, url, readBody, send);
     if (p === '/api/showcase' || p.startsWith('/api/showcase/img/')) return await showcase.handle(req, res, p);
     // first start: only ask for Jellyfin's address, the rest is set up in the web interface
     if (p === '/api/setup' && req.method === 'GET') {
@@ -969,6 +974,7 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/cast/')) return await castApi(req, res, s, p.slice('/api/cast'.length), url);
       if (p === '/api/admin/subprep') return s.isAdmin ? send(res, 200, subprep.status()) : send(res, 403, { error: 'Kräver administratör' });
       if (p === '/api/admin/subocr') return s.isAdmin ? send(res, 200, subocr.status()) : send(res, 403, { error: 'Kräver administratör' });
+      if (p === '/api/admin/arrhooks') return s.isAdmin ? send(res, 200, arrhooks.status()) : send(res, 403, { error: 'Kräver administratör' });
       if (p === '/api/admin/episodeprio') return s.isAdmin ? send(res, 200, episodeprio.status()) : send(res, 403, { error: 'Kräver administratör' });
       if (p === '/api/admin/plugins' || p.startsWith('/api/admin/plugins/')) {
         if (!s.isAdmin) return send(res, 403, { error: 'Kräver administratör' });

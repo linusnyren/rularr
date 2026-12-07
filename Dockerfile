@@ -8,7 +8,7 @@ LABEL org.opencontainers.image.title="Rularr" \
       org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 ENV NODE_ENV=production PORT=8585 DATA_DIR=/data
-COPY server.js cast.js config.js admin.js subprep.js subocr.js episodeprio.js showcase.js ratings.js fed.js upnp.js tv.js mdns.js hls.js plugins.js ./
+COPY server.js cast.js config.js admin.js subprep.js subocr.js episodeprio.js arrhooks.js showcase.js ratings.js fed.js upnp.js tv.js mdns.js hls.js plugins.js ./
 COPY public ./public
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN mkdir -p /data && chown node:node /data
