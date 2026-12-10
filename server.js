@@ -94,14 +94,21 @@ function parseCookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) { const v = part.slice(i + 1).trim(); try { out[part.slice(0, i).trim()] = decodeURIComponent(v); } catch { out[part.slice(0, i).trim()] = v; } }
   }
   return out;
 }
+const SESSION_MAX_AGE = 90 * 24 * 3600e3;
+const sessionValid = s => s && (!s.created || Date.now() - s.created < SESSION_MAX_AGE);
 function getSession(req) {
   const sid = parseCookies(req).mh_sid;
-  return sid ? sessions.get(sid) : null;
+  const s = sid ? sessions.get(sid) : null;
+  if (s && !sessionValid(s)) { sessions.delete(sid); saveSessions(); return null; }
+  return s || null;
 }
+// old sessions are dropped once a day (and at start)
+function pruneSessions() { let n = 0; for (const [k, v] of sessions) if (!sessionValid(v)) { sessions.delete(k); n++; } if (n) saveSessions(); }
+setTimeout(pruneSessions, 10e3); setInterval(pruneSessions, 24 * 3600e3);
 
 function jfAuthHeader(s) {
   const parts = [`Client="${(s && s.client) || 'Rularr'}"`, `Device="${(s && s.device) || 'Rularr Web'}"`, `DeviceId="${s ? s.deviceId : 'rularr-login'}"`, `Version="${VERSION}"`];
@@ -136,6 +143,20 @@ async function readJson(req) {
   try { return JSON.parse(b.toString('utf8')); } catch { throw Object.assign(new Error('Ogiltig JSON'), { status: 400 }); }
 }
 
+// sent with every answer: no MIME sniffing, no framing by other sites (clickjacking), and no Referer – stream URLs
+// carry the user's Jellyfin token
+const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'self'", 'Referrer-Policy': 'no-referrer' };
+
+// The visitor's address. Behind a reverse proxy/tunnel on this machine or the home network every request comes from
+// the proxy, so take the address it passes on in X-Forwarded-For (only from a local proxy – anyone else could fake it).
+const isPrivateIp = ip => ip === '127.0.0.1' || ip === '::1' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip);
+function clientIp(req) {
+  const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim().replace(/^::ffff:/, '')).filter(Boolean);
+  if (isPrivateIp(ip) && xff.length && net.isIP(xff[xff.length - 1])) return xff[xff.length - 1];
+  return ip;
+}
+
 const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified', 'expires', 'content-disposition'];
 
 // Streams a response from upstream to the client (supports Range for video).
@@ -166,8 +187,7 @@ async function pipeUpstream(req, res, url, init) {
 // (the connection from outside was encrypted; peers authenticate with their token)
 function fromLocalHttpsProxy(req) {
   const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  const local = ip === '127.0.0.1' || ip === '::1' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip);
-  return local && String(req.headers['x-forwarded-proto'] || '').toLowerCase().split(',')[0].trim() === 'https';
+  return isPrivateIp(ip) && String(req.headers['x-forwarded-proto'] || '').toLowerCase().split(',')[0].trim() === 'https';
 }
 
 // ---------- HLS segments: survive impatient players ----------
@@ -704,8 +724,9 @@ async function qbitApi(req, res, s, sub) {
 
 // ---------- inloggning ----------
 const loginAttempts = new Map();
+setInterval(() => { for (const [k, a] of loginAttempts) if (Date.now() - a.t > 15 * 60e3) loginAttempts.delete(k); }, 10 * 60e3);
 async function login(req, res) {
-  const ip = req.socket.remoteAddress;
+  const ip = clientIp(req);
   const a = loginAttempts.get(ip) || { n: 0, t: Date.now() };
   if (Date.now() - a.t > 15 * 60e3) { a.n = 0; a.t = Date.now(); }
   if (a.n >= 10) return send(res, 429, { error: 'För många försök, vänta en stund' });
@@ -765,7 +786,7 @@ async function logout(req, res) {
     sessions.delete(sid);
     saveSessions();
   }
-  send(res, 200, { ok: true }, { 'Set-Cookie': 'mh_sid=; Path=/; HttpOnly; Max-Age=0' });
+  send(res, 200, { ok: true }, { 'Set-Cookie': `mh_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${CFG.secureCookie || req.socket.encrypted ? '; Secure' : ''}` });
 }
 
 // ---------- statiska filer ----------
@@ -902,7 +923,12 @@ const cast = createCast({ CFG, jfAuthHeader });
 async function castApi(req, res, s, sub, url) {
   if (req.method === 'GET' && sub === '/devices') return send(res, 200, await cast.devices(url.searchParams.get('refresh') === '1'));
   if (req.method === 'GET' && sub === '/status') return send(res, 200, await cast.status(s));
-  if (req.method === 'POST' && sub === '/play') return send(res, 200, await cast.play(s, await readJson(req)));
+  if (req.method === 'POST' && sub === '/play') {
+    const b = await readJson(req);
+    if (typeof b.deviceId !== 'string' || !/^[0-9a-f]{32}$/i.test(String(b.itemId || ''))) return send(res, 400, { error: 'Ogiltig förfrågan' });
+    for (const k of ['audioIndex', 'subIndex']) if (b[k] != null && !Number.isInteger(Number(b[k]))) return send(res, 400, { error: 'Ogiltig förfrågan' });
+    return send(res, 200, await cast.play(s, b));
+  }
   if (req.method === 'POST' && sub === '/control') return send(res, 200, await cast.control(s, await readJson(req)));
   return send(res, 404, { error: 'Okänd cast-väg' });
 }
@@ -910,9 +936,21 @@ async function castApi(req, res, s, sub, url) {
 // ---------- router ----------
 const server = http.createServer(async (req, res) => {
   if (req.mhHandled) return; // already redirected to https
-  const url = new URL(req.url, 'http://x');
+  let url;
+  try { url = new URL(req.url, 'http://x'); } catch { return send(res, 400, 'Bad request'); }
   const p = url.pathname;
+  for (const [k, v] of Object.entries(SEC_HEADERS)) res.setHeader(k, v);
+  // Jellyfin path for the proxies: from the normalized URL (no "..", no encoded dots) so what's checked is what's fetched
+  const safeSub = prefixLen => (/%2f|%5c|%2e/i.test(url.pathname) ? null : url.pathname.slice(prefixLen) + url.search);
   try {
+    // Cross-site requests that change something (CSRF): browsers send Origin – it must be this server.
+    // (Apps and other servers send no Origin; sign-in cookies are SameSite=Lax as well.)
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin && (p.startsWith('/api/') || p.startsWith('/jf/') || p.startsWith('/peer/'))) {
+      let oh = '';
+      try { oh = new URL(req.headers.origin).host.toLowerCase(); } catch {}
+      const hosts = [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean).map(h => String(h).split(',')[0].trim().toLowerCase());
+      if (!hosts.includes(oh)) return send(res, 403, { error: 'Fel ursprung (Origin)' });
+    }
     if (p === '/api/health') return send(res, 200, { ok: true });
     if (p === '/api/hooks/arr' && req.method === 'POST') return await arrhooks.request(req, res, url, readBody, send);
     if (p === '/api/showcase' || p.startsWith('/api/showcase/img/')) return await showcase.handle(req, res, p);
@@ -920,12 +958,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/setup' && req.method === 'GET') {
       let reachable = false, serverName = '';
       try { const r = await fetch(CFG.jellyfin + '/System/Info/Public', { signal: AbortSignal.timeout(4000) }); const j = await r.json(); reachable = !!j.Id; serverName = j.ServerName || ''; } catch {}
-      return send(res, 200, { needsSetup: !reachable && !CFG.setupDone, jellyfinUrl: CFG.jellyfin, reachable, serverName });
+      const needsSetup = !reachable && !CFG.setupDone;
+      return send(res, 200, { needsSetup, jellyfinUrl: needsSetup ? CFG.jellyfin : undefined, reachable, serverName });
     }
     if (p === '/api/setup' && req.method === 'POST') {
-      let reachableNow = false;
-      try { reachableNow = !!(await (await fetch(CFG.jellyfin + '/System/Info/Public', { signal: AbortSignal.timeout(4000) })).json()).Id; } catch {}
-      if (CFG.setupDone && reachableNow) return send(res, 403, { error: 'Redan inställt – ändra under Inställningar' });
+      // Without sign-in only on the very first start. Afterwards Jellyfin's address is changed by an administrator
+      // (Settings), or – if Jellyfin can't be reached so nobody can sign in – with JELLYFIN_URL / data/config.json.
+      // (Before, anyone could point Rularr at their own "Jellyfin" while the real one was down and collect passwords.)
+      const s0 = getSession(req);
+      if (CFG.setupDone && !(s0 && s0.isAdmin)) return send(res, 403, { error: 'Redan inställt – ändra under Inställningar' });
       const b = await readJson(req);
       const u = String(b.jellyfinUrl || '').trim().replace(/\/+$/, '');
       try {
@@ -938,7 +979,7 @@ const server = http.createServer(async (req, res) => {
     // other Rularr servers (library sharing) – only over TLS
     if (p.startsWith('/fed/')) {
       if (!req.socket.encrypted && !fromLocalHttpsProxy(req)) return send(res, 403, { error: 'kräver https' });
-      return await fed.handlePeer(req, res, p);
+      return await fed.handlePeer(req, res, p, url);
     }
     if (p === '/api/login' && req.method === 'POST') return await login(req, res);
     if (p === '/api/tv/pair' || /^\/api\/tv\/pair\/[0-9a-f]{32}$/.test(p)) return await tv.handle(req, res, p.slice('/api/tv'.length), null);
@@ -950,19 +991,27 @@ const server = http.createServer(async (req, res) => {
       // contains the user's Jellyfin token (like Jellyfin itself) — accept it for video paths.
       if (!s && /^\/(jf|peer\/[\w-]+\/jf)\/videos\//i.test(p)) {
         const t = url.searchParams.get('ApiKey') || url.searchParams.get('api_key') || url.searchParams.get('apiKey');
-        if (t) for (const v of sessions.values()) if (v.token === t) { s = v; break; }
+        if (t) for (const v of sessions.values()) if (v.token === t && sessionValid(v)) { s = v; break; }
         if (!s && t && p.startsWith('/peer/')) s = fed.sessionForStreamKey(t);
       }
       if (!s) return send(res, 401, { error: 'Inte inloggad' });
       if (p === '/api/me') return send(res, 200, publicUser(s));
       if (p === '/api/clientlog' && req.method === 'POST') {
         const b = await readJson(req);
-        for (const e of (b.events || []).slice(0, 200)) playlog(`[player] ${s.name} ${String(e).slice(0, 400)}`);
+        for (const e of (Array.isArray(b.events) ? b.events : []).slice(0, 200)) playlog(`[player] ${s.name} ${String(e).replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 400)}`);
         return send(res, 200, { ok: true });
       }
-      if (p.startsWith('/jf/')) return await jellyfinProxy(req, res, s, req.url.slice(3));
+      if (p.startsWith('/jf/')) {
+        const sub = safeSub(3);
+        if (!sub) return send(res, 400, { error: 'Ogiltig sökväg' });
+        return await jellyfinProxy(req, res, s, sub);
+      }
       let pm;
-      if ((pm = req.url.match(/^\/peer\/([\w-]+)\/jf(\/.*)$/))) return await fed.proxyToPeer(req, res, s, pm[1], pm[2]);
+      if ((pm = p.match(/^\/peer\/([\w-]+)\/jf\//))) {
+        const sub = safeSub(pm[0].length - 1);
+        if (!sub) return send(res, 400, { error: 'Ogiltig sökväg' });
+        return await fed.proxyToPeer(req, res, s, pm[1], sub);
+      }
       if (p === '/api/tv/approve') return await tv.handle(req, res, '/approve', s);
       if (p.startsWith('/api/fed/admin/')) return await fed.handleAdmin(req, res, s, p.slice('/api/fed/admin'.length));
       if (p.startsWith('/api/fed/')) return await fed.handleUser(req, res, s, p.slice('/api/fed'.length));

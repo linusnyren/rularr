@@ -178,6 +178,10 @@ module.exports = function createPlugins({ CFG = {}, dataDir, arrConfigDir = '/ar
     const out = {};
     for (const [k, f] of Object.entries(p.fields || {})) out[k] = (given[k] !== undefined && given[k] !== '' ? given[k] : undefined) ?? saved[k] ?? def[k] ?? f.def;
     for (const k of Object.keys(p.needs || {})) out[k] = given[k] || saved[k] || '';
+    // folders go into a shell command and a Docker bind ("src:dst") – a plain absolute path only
+    for (const k of Object.keys(p.fields || {})) {
+      if (/folder$/i.test(k) && out[k] != null && (!/^\/[\p{L}\p{N} ._\/-]*$/u.test(String(out[k])) || /(^|\/)\.\.(\/|$)/.test(String(out[k])))) throw err(`Ogiltig mapp: ${String(out[k]).slice(0, 80)}`, 400);
+    }
     return out;
   }
 

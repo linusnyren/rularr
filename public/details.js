@@ -185,7 +185,7 @@ async function openPerson({ jfId, tmdb, name }, replay) {
       ${known.length ? `<section class="dsec"><h2>Känd för</h2><div class="row">${known.map(seerrCard).join('')}</div></section>` : ''}
       ${dated.length ? `<section class="dsec"><h2>Alla roller <span class="muted">${dated.length}</span></h2>
         <ol class="filmography">${dated.map((c, i) => `<li ${i >= 15 ? 'hidden' : ''}><span class="fy">${esc((c.releaseDate || c.firstAirDate || '').slice(0, 4) || '–')}</span>
-          <button class="link" data-tmdb="${c.id}" data-mt="${c.mediaType}">${esc(c.title || c.name)}</button>
+          <button class="link" data-tmdb="${esc(c.id)}" data-mt="${esc(c.mediaType)}">${esc(c.title || c.name)}</button>
           ${c.character ? `<span class="muted"> som ${esc(c.character)}</span>` : ''}${c.mediaType === 'tv' ? '<span class="pill">serie</span>' : ''}${c.mediaInfo ? '<span class="pill ok">finns</span>' : ''}</li>`).join('')}</ol>
         ${dated.length > 15 ? `<button class="btn" id="pAll">Visa alla ${dated.length}</button>` : ''}</section>` : ''}
       ${!libItems.length && !roles.length ? `<p class="muted">${seerrOn ? 'Hittade inget mer om den här personen.' : 'Mer information kräver Seerr.'}</p>` : ''}

@@ -118,7 +118,7 @@ function libCard(item, { wide = false } = {}) {
   const marker = ud.Played ? '<span class="check-mark">✓</span>' : (item.Type === 'Series' && ud.UnplayedItemCount ? `<span class="unplayed">${ud.UnplayedItemCount}</span>` : '');
   // The image must come after the noimg text; noimg sits behind the image
   const src = wide ? thumbFor(item) : posterFor(item);
-  return `<button class="card" data-jf="${item.Id}" data-type="${item.Type}" ${item._peer ? `data-peer="${esc(item._peer)}"` : ''} ${wide ? 'data-play="1"' : ''}>
+  return `<button class="card" data-jf="${esc(item.Id)}" data-type="${esc(item.Type)}" ${item._peer ? `data-peer="${esc(item._peer)}"` : ''} ${wide ? 'data-play="1"' : ''}>
     <div class="poster">${src ? `<div class="noimg">${esc(title)}</div><img loading="lazy" src="${esc(src)}" alt="" onerror="this.remove()">` : `<div class="noimg">${esc(title)}</div>`}
       ${marker}
       ${pct > 0 && !ud.Played ? `<div class="progress"><i style="width:${Math.min(100, pct).toFixed(1)}%"></i></div>` : ''}
@@ -141,8 +141,8 @@ function seerrCard(r) {
   const mi = r.mediaInfo || {};
   let st = MEDIA_STATUS[mi.status];
   if (mi.status === 3 && mi.downloadStatus && mi.downloadStatus.length) st = ['Laddas ner', 'info'];
-  return `<button class="card" data-tmdb="${r.id}" data-mt="${r.mediaType}">
-    <div class="poster"><div class="noimg">${esc(title)}</div>${r.posterPath ? `<img loading="lazy" src="${tmdbImg(r.posterPath)}" alt="" onerror="this.remove()">` : ''}
+  return `<button class="card" data-tmdb="${esc(r.id)}" data-mt="${esc(r.mediaType)}">
+    <div class="poster"><div class="noimg">${esc(title)}</div>${r.posterPath ? `<img loading="lazy" src="${esc(tmdbImg(r.posterPath))}" alt="" onerror="this.remove()">` : ''}
       ${st ? `<span class="badge ${st[1]}">${st[0]}</span>` : ''}
       <span class="badge type">${r.mediaType === 'tv' ? 'Serie' : 'Film'}</span>
     </div>
@@ -179,7 +179,7 @@ async function loadShowcase() {
   const c = d.counts, nf = n => n.toLocaleString(LOCALE);
   $('#lgStats').innerHTML = [c.movies && `<span><b>${nf(c.movies)}</b> filmer</span>`, c.series && `<span><b>${nf(c.series)}</b> serier</span>`, c.episodes && `<span><b>${nf(c.episodes)}</b> avsnitt</span>`].filter(Boolean).join('<i></i>');
   if (d.posters.length >= 8) {
-    const row = d.posters.map(p => `<img src="${img(p.id, 'poster')}" alt="" loading="lazy" decoding="async">`).join('');
+    const row = d.posters.map(p => `<img src="${esc(img(p.id, 'poster'))}" alt="" loading="lazy" decoding="async">`).join('');
     $('#lgMarquee').innerHTML = `<div class="lg-track">${row}${row}</div>`;
   }
   const show = i => {
@@ -195,7 +195,7 @@ async function loadShowcase() {
       const meta = [h.year, h.type === 'Series' ? (h.seasons ? `${h.seasons} ${h.seasons === 1 ? 'säsong' : 'säsonger'}` : 'Serie') : h.runtime ? `${Math.floor(h.runtime / 60) ? Math.floor(h.runtime / 60) + ' h ' : ''}${h.runtime % 60} min` : '', h.rating ? '★ ' + h.rating.toFixed(1).replace('.', DEC) : ''].filter(Boolean);
       $('#lgShow').innerHTML = `
         <div class="lg-kicker">I biblioteket</div>
-        ${h.logo ? `<img class="lg-logo" src="${img(h.id, 'logo')}" alt="${esc(h.name)}" data-title="${esc(h.name)}">` : `<h2 class="lg-title">${esc(h.name)}</h2>`}
+        ${h.logo ? `<img class="lg-logo" src="${esc(img(h.id, 'logo'))}" alt="${esc(h.name)}" data-title="${esc(h.name)}">` : `<h2 class="lg-title">${esc(h.name)}</h2>`}
         <div class="lg-meta">${meta.map(m => `<span>${esc(String(m))}</span>`).join('')}</div>
         ${h.genres.length ? `<div class="lg-genres">${h.genres.map(esc).join(' · ')}</div>` : ''}
         <p class="lg-overview">${esc(h.overview)}</p>
@@ -327,7 +327,7 @@ async function loadUpcoming() {
     const seen = new Set();
     const eps = (d.episodes || []).filter(e => !e.tvdbId || (!seen.has(e.tvdbId) && seen.add(e.tvdbId)));
     $('#upcomingSec').hidden = !eps.length;
-    $('#upcomingRow').innerHTML = eps.map(e => `<button class="card" ${e.tmdbId ? `data-tmdb="${e.tmdbId}" data-mt="tv"` : ''}>
+    $('#upcomingRow').innerHTML = eps.map(e => `<button class="card" ${e.tmdbId ? `data-tmdb="${esc(e.tmdbId)}" data-mt="tv"` : ''}>
       <div class="poster"><div class="noimg">${esc(e.seriesTitle || '')}</div>${e.fanart || e.poster ? `<img loading="lazy" src="${esc(e.fanart || e.poster)}" alt="" onerror="this.remove()">` : ''}
         <span class="badge info">${esc(airText(e.airDateUtc))}</span></div>
       <div class="card-title">${esc(e.seriesTitle || '')}</div>
@@ -453,7 +453,7 @@ async function loadBrowse() {
     const rows = [['Strömningstjänster', null, 'tv', services], ['Kanaler', 'network', 'tv', b.networks], ['Studior', 'studio', 'movie', b.studios],
                   ['Filmgenrer', 'moviegenre', 'movie', mg], ['Seriegenrer', 'tvgenre', 'tv', tg]].filter(r => (r[3] || []).length);
     $('#discBrowse').innerHTML = rows.map(([label, kind, type, list]) => `<div class="browse-row"><span class="browse-label">${label}</span>
-      <div class="browse-chips">${list.map(x => `<button class="chip" data-path="${esc(x.path || `/api/seerr/browse/${kind}/${x.id}`)}" data-type="${x.type || type}">${esc(x.name)}</button>`).join('')}</div></div>`).join('');
+      <div class="browse-chips">${list.map(x => `<button class="chip" data-path="${esc(x.path || `/api/seerr/browse/${kind}/${x.id}`)}" data-type="${esc(x.type || type)}">${esc(x.name)}</button>`).join('')}</div></div>`).join('');
     $('#discBrowse').hidden = !rows.length;
   } catch { loadBrowse.done = false; }
 }
@@ -499,14 +499,14 @@ async function loadRequests() {
         bar = `<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>`;
       } else if (r.status === 2 && m.status === 3) { label = 'Söker efter release'; cls = 'info'; }
       const seasons = r.type === 'tv' && r.seasons.length ? ` · säsong ${r.seasons.join(', ')}` : '';
-      return `<div class="req" data-tmdb="${m.tmdbId}" data-mt="${r.type}">
-        ${r.posterPath ? `<img loading="lazy" src="${tmdbImg(r.posterPath, 'w92')}" alt="">` : '<div class="ph"></div>'}
+      return `<div class="req" data-tmdb="${esc(m.tmdbId)}" data-mt="${esc(r.type)}">
+        ${r.posterPath ? `<img loading="lazy" src="${esc(tmdbImg(r.posterPath, 'w92'))}" alt="">` : '<div class="ph"></div>'}
         <div style="min-width:0">
           <div class="req-title">${esc(r.title || 'Okänd titel')} <span class="muted">${esc(r.year || '')}</span></div>
           <div class="req-meta">${esc(r.requestedBy || '')} · ${relTime(r.createdAt)}${seasons}</div>
           ${bar}
         </div>
-        ${state.me.isAdmin && r.status === 1 ? `<span class="req-admin" data-rid="${r.id}"><button class="btn sm" data-approve>Godkänn</button><button class="btn ghost sm btn-danger" data-decline>Neka</button></span>` : `<span class="pill ${cls}">${esc(label)}</span>`}
+        ${state.me.isAdmin && r.status === 1 ? `<span class="req-admin" data-rid="${esc(r.id)}"><button class="btn sm" data-approve>Godkänn</button><button class="btn ghost sm btn-danger" data-decline>Neka</button></span>` : `<span class="pill ${cls}">${esc(label)}</span>`}
       </div>`;
     }).join('');
   } catch (e) {
@@ -701,7 +701,7 @@ async function openLibraryItem(id, replay, peer = null) {
     const seasons = await jf(`/Shows/${item.Id}/Seasons?${qs({ userId: uid() })}`, o);
     const tabs = $('#seasonTabs');
     if (!tabs) return;
-    tabs.innerHTML = seasons.Items.map(s => `<button data-id="${s.Id}">${esc(s.Name)}${s.UserData?.UnplayedItemCount ? ` <span class="muted">(${s.UserData.UnplayedItemCount})</span>` : ''}</button>`).join('');
+    tabs.innerHTML = seasons.Items.map(s => `<button data-id="${esc(s.Id)}">${esc(s.Name)}${s.UserData?.UnplayedItemCount ? ` <span class="muted">(${s.UserData.UnplayedItemCount})</span>` : ''}</button>`).join('');
     const pick = seasons.Items.find(s => s.UserData && s.UserData.UnplayedItemCount && s.IndexNumber > 0) || seasons.Items.find(s => s.IndexNumber > 0) || seasons.Items[0];
     tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (b) showSeason(item.Id, b.dataset.id, peer); });
     if (pick) showSeason(item.Id, pick.Id, peer);
@@ -718,8 +718,8 @@ async function showSeason(seriesId, seasonId, peer = null) {
     const pct = ud.PlaybackPositionTicks && ep.RunTimeTicks ? ud.PlaybackPositionTicks / ep.RunTimeTicks * 100 : 0;
     const src = ep.ImageTags && ep.ImageTags.Primary ? jfImg(ep.Id, 'Primary', 400, ep.ImageTags.Primary, peer) : '';
     const imdbId = ep.ProviderIds && ep.ProviderIds.Imdb;
-    return `<div class="ep" data-ep="${ep.Id}" data-pos="${ud.PlaybackPositionTicks || 0}" ${imdbId ? `data-imdb="${esc(imdbId)}"` : ''}>
-      <div class="poster"><div class="noimg">${esc(ep.Name)}</div>${src ? `<img loading="lazy" src="${src}" alt="" onerror="this.remove()">` : ''}
+    return `<div class="ep" data-ep="${esc(ep.Id)}" data-pos="${esc(ud.PlaybackPositionTicks || 0)}" ${imdbId ? `data-imdb="${esc(imdbId)}"` : ''}>
+      <div class="poster"><div class="noimg">${esc(ep.Name)}</div>${src ? `<img loading="lazy" src="${esc(src)}" alt="" onerror="this.remove()">` : ''}
         ${ud.Played ? '<span class="check-mark">✓</span>' : ''}
         ${pct ? `<div class="progress"><i style="width:${pct.toFixed(1)}%"></i></div>` : ''}
         <div class="play-overlay"><span>▶</span></div>
@@ -800,7 +800,7 @@ async function openSeerrItem(type, tmdbId, replay) {
         <div class="season-pick">${seasons.map(s => {
           const st = seasonStatus[s.seasonNumber];
           const lbl = st === 5 ? '<span class="pill ok">Finns</span>' : st === 4 ? '<span class="pill ok">Delvis</span>' : st >= 2 ? '<span class="pill warn">Beställd</span>' : '';
-          return `<label><span>${st >= 2 ? '' : `<input type="checkbox" value="${s.seasonNumber}">`}${esc(s.name)} <span class="muted">${s.episodeCount} avs.</span></span>${lbl}</label>`;
+          return `<label><span>${st >= 2 ? '' : `<input type="checkbox" value="${esc(s.seasonNumber)}">`}${esc(s.name)} <span class="muted">${s.episodeCount} avs.</span></span>${lbl}</label>`;
         }).join('')}</div>` : ''}
       <div id="dExtra"></div>
     </div>`;
@@ -829,7 +829,7 @@ async function openSeerrItem(type, tmdbId, replay) {
       btn.textContent = '✓ Beställd';
       loadRequests();
       // update the cards showing this title
-      $$(`.card[data-tmdb="${tmdbId}"][data-mt="${type}"] .poster`).forEach(p => {
+      $$(`.card[data-tmdb="${esc(tmdbId)}"][data-mt="${esc(type)}"] .poster`).forEach(p => {
         if (!p.querySelector('.badge:not(.type)')) p.insertAdjacentHTML('beforeend', '<span class="badge warn">Beställd</span>');
       });
     } catch (err) {
@@ -856,7 +856,7 @@ function torRow(t, canControl) {
   const meta = isDone(t)
     ? `<span>${label} · ${fmtBytes(t.size)}</span><span>${t.upspeed ? '↑ ' + fmtSpeed(t.upspeed) : 'ratio ' + t.ratio.toFixed(2).replace('.', DEC)}</span>`
     : `<span>${label} · ${pct.toFixed(1).replace('.', DEC)} % av ${fmtBytes(t.size)}</span><span>${t.dlspeed ? '↓ ' + fmtSpeed(t.dlspeed) + ' · ' + fmtEta(t.eta) : t.num_seeds + ' seeds'}</span>`;
-  return `<div class="tor" data-hash="${t.hash}">
+  return `<div class="tor" data-hash="${esc(t.hash)}">
     <div class="tor-name">${esc(t.name)}</div>
     ${isDone(t) ? '' : `<div class="bar ${cls}"><i style="width:${pct.toFixed(1)}%"></i></div>`}
     <div class="tor-meta">${meta}</div>
@@ -1315,12 +1315,12 @@ async function refreshPlayInfo() {
 function fillTrackMenus(ms) {
   const audio = ms.MediaStreams.filter(s => s.Type === 'Audio');
   const subs = ms.MediaStreams.filter(s => s.Type === 'Subtitle');
-  $('#pAudio').innerHTML = audio.map(a => `<option value="${a.Index}" ${a.Index === P.audioIndex ? 'selected' : ''}>${esc(a.DisplayTitle || a.Language || 'Ljud ' + a.Index)}</option>`).join('');
+  $('#pAudio').innerHTML = audio.map(a => `<option value="${esc(a.Index)}" ${a.Index === P.audioIndex ? 'selected' : ''}>${esc(a.DisplayTitle || a.Language || 'Ljud ' + a.Index)}</option>`).join('');
   $('#pAudio').hidden = audio.length < 2;
   // Swedish and English first
   const rank = s => (s.Language === 'swe' ? 0 : s.Language === 'eng' ? 1 : 2);
   const sorted = [...subs].sort((a, b) => rank(a) - rank(b));
-  $('#pSubs').innerHTML = `<option value="-1">Inga undertexter</option>` + sorted.map(s => `<option value="${s.Index}" ${s.Index === P.subIndex ? 'selected' : ''}>${esc(s.DisplayTitle || s.Language || 'Undertext ' + s.Index)}${s.DeliveryMethod === 'Encode' ? ' (inbränd)' : ''}</option>`).join('');
+  $('#pSubs').innerHTML = `<option value="-1">Inga undertexter</option>` + sorted.map(s => `<option value="${esc(s.Index)}" ${s.Index === P.subIndex ? 'selected' : ''}>${esc(s.DisplayTitle || s.Language || 'Undertext ' + s.Index)}${s.DeliveryMethod === 'Encode' ? ' (inbränd)' : ''}</option>`).join('');
   $('#pSubs').value = String(P.subIndex ?? -1);
   $('#pSubs').hidden = !subs.length;
 }
@@ -1671,7 +1671,7 @@ function showHero(k) {
   const s = x.show, p = x.play;
   $$('.hero-slide').forEach((el, j) => el.classList.toggle('on', j === HERO.i));
   $$('#heroDots button').forEach((el, j) => el.classList.toggle('on', j === HERO.i));
-  const logo = s.ImageTags && s.ImageTags.Logo ? `<img class="hero-logo" src="${jfImg(s.Id, 'Logo', 700, s.ImageTags.Logo)}" alt="${esc(s.Name)}">` : `<h1 class="hero-title">${esc(s.Name)}</h1>`;
+  const logo = s.ImageTags && s.ImageTags.Logo ? `<img class="hero-logo" src="${esc(jfImg(s.Id, 'Logo', 700, s.ImageTags.Logo))}" alt="${esc(s.Name)}">` : `<h1 class="hero-title">${esc(s.Name)}</h1>`;
   const ud = p.UserData || {};
   const pct = ud.PlaybackPositionTicks && p.RunTimeTicks ? ud.PlaybackPositionTicks / p.RunTimeTicks * 100 : 0;
   const facts = [
@@ -1947,10 +1947,10 @@ async function loadRemoteTracks() {
     const streams = (it.MediaSources && it.MediaSources[0] && it.MediaSources[0].MediaStreams) || [];
     const audio = streams.filter(s => s.Type === 'Audio');
     const subs = streams.filter(s => s.Type === 'Subtitle');
-    $('#remoteAudio').innerHTML = audio.map(a => `<option value="${a.Index}">${esc(a.DisplayTitle)}</option>`).join('');
+    $('#remoteAudio').innerHTML = audio.map(a => `<option value="${esc(a.Index)}">${esc(a.DisplayTitle)}</option>`).join('');
     $('#remoteAudio').hidden = audio.length < 2;
     const rank = s => (s.Language === 'swe' ? 0 : s.Language === 'eng' ? 1 : 2);
-    $('#remoteSubs').innerHTML = '<option value="-1">Inga undertexter</option>' + [...subs].sort((a, b) => rank(a) - rank(b)).map(s => `<option value="${s.Index}">${esc(s.DisplayTitle)}</option>`).join('');
+    $('#remoteSubs').innerHTML = '<option value="-1">Inga undertexter</option>' + [...subs].sort((a, b) => rank(a) - rank(b)).map(s => `<option value="${esc(s.Index)}">${esc(s.DisplayTitle)}</option>`).join('');
     $('#remoteSubs').hidden = !subs.length;
     if (st.audioIndex != null) $('#remoteAudio').value = String(st.audioIndex);
     $('#remoteSubs').value = String(st.subIndex ?? -1);

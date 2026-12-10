@@ -118,7 +118,8 @@ module.exports = function createArrHooks({ CFG, subprep, subocr, log = console.l
     status: () => ({ ...status }),
     /** POST /api/hooks/arr?token=… from Sonarr/Radarr */
     async request(req, res, url, readBody, send) {
-      if (url.searchParams.get('token') !== st.token) return send(res, 403, { error: 'wrong token' });
+      const given = Buffer.from(String(url.searchParams.get('token') || '')), want = Buffer.from(st.token);
+      if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return send(res, 403, { error: 'wrong token' });
       let ev = {};
       try { ev = JSON.parse((await readBody(req, 2e6)).toString() || '{}'); } catch { return send(res, 400, { error: 'bad json' }); }
       send(res, 200, { ok: true });          // answer at once; the work happens afterwards

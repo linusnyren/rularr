@@ -31,6 +31,7 @@ const INVITE_PREFIX = 'rularr1:';
 const b64u = buf => Buffer.from(buf).toString('base64url');
 const sha256 = s => crypto.createHash('sha256').update(s).digest('hex');
 const token = () => b64u(crypto.randomBytes(32));
+const MAX_USERS_PER_PEER = 50;
 const normFp = s => String(s || '').replace(/:/g, '').toUpperCase();
 
 // Jellyfin paths a peer may use (as a restricted user). Everything else – admin, users, system – is refused.
@@ -231,6 +232,8 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
     const p = (async () => {
       let rec = st.users[key];
       if (!rec) {
+        // a friend's server decides its viewer ids – cap how many Jellyfin users it can make us create
+        if (Object.values(st.users).filter(x => x.peer === peer.id).length >= MAX_USERS_PER_PEER) throw Object.assign(new Error('för många tittare från den här servern'), { status: 429 });
         const name = safeName(`${viewer.name} (${peer.name})`);
         const password = token();
         let created;
@@ -286,7 +289,7 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
   const peerByToken = t => t && st.peers.find(p => p.inTokenHash === sha256(t));
   const clientIp = req => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 
-  async function handlePeer(req, res, p) {
+  async function handlePeer(req, res, p, url = new URL(req.url, 'http://x')) {
     if (!cert) return send(res, 503, { error: 'delning är inte aktiverad' });
     if (p === '/fed/v1/hello') return send(res, 200, { id: st.id, name: myName(), version: VERSION, proto: PROTO, fp: cert.fp, certPem: cert.cert.toString() });
     if (p === '/fed/v1/pair' && req.method === 'POST') {
@@ -332,8 +335,11 @@ module.exports = function createFed({ CFG, jfApi, jellyfinProxy, send, readJson,
       if (!peer.share || !peer.share.libraries.length) return send(res, 403, { error: 'inget delas med dig' });
       let viewer;
       try { viewer = JSON.parse(Buffer.from(String(req.headers['x-rularr-user'] || ''), 'base64url').toString()); } catch {}
-      if (!viewer || !viewer.id) return send(res, 400, { error: 'tittare saknas' });
-      let sub = req.url.slice(req.url.indexOf('/fed/v1/jf') + '/fed/v1/jf'.length);
+      if (!viewer || !viewer.id || !/^[\w-]{1,64}$/.test(String(viewer.id))) return send(res, 400, { error: 'tittare saknas' });
+      viewer.name = safeName(viewer.name || 'Vän');
+      // checked against the normalized path (no "..", no encoded dots or slashes): what's allowed is what's fetched
+      if (/%2f|%5c|%2e/i.test(url.pathname)) return send(res, 403, { error: 'inte tillåtet' });
+      let sub = url.pathname.slice('/fed/v1/jf'.length) + url.search;
       if (!ALLOWED.some(re => re.test(sub))) return send(res, 403, { error: 'inte tillåtet' });
       const u = await mappedUser(peer, viewer);
       // the viewer's own Jellyfin user id → the mapped user's id

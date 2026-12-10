@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased – security
+
+- **First-start setup locked once set up**: `/api/setup` no longer lets anyone change Jellyfin's address while
+  Jellyfin is unreachable (that let an attacker point Rularr at a fake Jellyfin and collect passwords). After setup
+  only an administrator can change it; if Jellyfin is down use `JELLYFIN_URL` or `data/config.json`
+- **Library sharing**: a friend's server can no longer get past the allow-list of Jellyfin paths with encoded dots
+  (`/Items/%2e%2e/...`); a friend's server can create at most 50 viewers
+- **Web app**: ids and other values from a friend's library or Seerr are HTML-escaped in attributes (XSS)
+- **CSRF**: requests that change something are refused when the browser's `Origin` is another site
+- Security headers on every answer (no framing by other sites, `nosniff`, no `Referer` – stream URLs carry tokens)
+- Sessions also expire on the server after 90 days; sign-out cookie gets `SameSite`/`Secure`
+- Behind a local reverse proxy/tunnel the visitor's address comes from `X-Forwarded-For` (sign-in rate limit and the
+  "home network only" showcase no longer treat every visitor as one local address)
+- Import-webhook token compared in constant time; plugin folders must be plain absolute paths (they go into a shell
+  command and a Docker bind); cast and player-log input validated; a malformed cookie no longer causes an error
+
 ## 2.3.0 – 2026-12-07
 
 - **Subtitles ready the moment a download is imported**: Rularr adds a "Rularr" webhook to Sonarr and Radarr; on

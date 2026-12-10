@@ -8,8 +8,13 @@ const KINDS = { backdrop: 'Backdrop', logo: 'Logo', poster: 'Primary' };
 const WIDTH = { backdrop: 1920, logo: 800, poster: 300 };
 
 const dns = require('node:dns').promises;
-const clientIp = req => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 const privateIp = ip => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip);
+// behind a reverse proxy/tunnel on the home network every request comes from the proxy: use the address it passes on
+const clientIp = req => {
+  const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim().replace(/^::ffff:/, '')).filter(Boolean);
+  return privateIp(ip) && xff.length && require('node:net').isIP(xff[xff.length - 1]) ? xff[xff.length - 1] : ip;
+};
 
 // Visiting your own public domain from home (e.g. a home-screen app saved from https://your.domain) loops back through
 // the router, so the request arrives from your *public* IP. If that IP is what the public domain points at, the
