@@ -17,7 +17,7 @@ android {
         targetSdk = 35
         // releases (.github/workflows/release.yml) set these from the tag: v2.4.0 → 2.4.0 / 20400
         versionCode = (System.getenv("RULARR_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("RULARR_VERSION") ?: "2.3.1"
+        versionName = System.getenv("RULARR_VERSION") ?: "2.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // Release key: in CI from the repository secrets (RULARR_KEYSTORE = path to the decoded keystore). Every release

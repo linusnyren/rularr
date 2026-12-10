@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0 – 2026-12-10
 
 - **Skip intro / Skip recap** in every app (web, Apple TV, iPhone/iPad, Android, Android TV): a button over the
   picture while the intro or recap plays – on the Apple TV Apple's own one-click button, on Android TV it takes the
