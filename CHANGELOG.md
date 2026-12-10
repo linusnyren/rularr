@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased – security
+## 2.3.1 – 2026-12-10 – security
 
 - **First-start setup locked once set up**: `/api/setup` no longer lets anyone change Jellyfin's address while
   Jellyfin is unreachable (that let an attacker point Rularr at a fake Jellyfin and collect passwords). After setup
