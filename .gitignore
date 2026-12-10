@@ -1,5 +1,5 @@
 # local installs – contain passwords, sessions and certificates
-data/
+/data/
 .env
 docker-compose.yaml
 docker-compose.yml
