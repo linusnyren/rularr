@@ -240,7 +240,8 @@ http.createServer((req, res) => {
                            { seasonNumber: 3, name: 'Season 3', episodeCount: 8, airDate: day(160) }] } : {}) });
   }
   // skip intro: every title has an "intro" over its first minutes, so the UI tests see the button
-  if (/^\/api\/segments\/[\w-]+$/.test(p)) return json(res, 200, { intro: { start: 0, end: 600 }, recap: null, credits: null });
+  if (/^\/api\/segments\/[\w-]+$/.test(p)) return json(res, 200, { intro: { start: 0, end: 600 }, recap: null, credits: null, autoSkip: false });
+  if (p === '/api/prefs') return json(res, 200, { autoSkipIntro: false });
   if (p === '/api/upcoming') {
     const at = (d, h) => new Date(Date.now() + d * 864e5 + h * 3600e3).toISOString();
     return json(res, 200, { enabled: true, episodes: [

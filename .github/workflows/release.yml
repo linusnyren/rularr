@@ -8,6 +8,50 @@ permissions:
   contents: read
   packages: write
 jobs:
+  # The Android app (phones, tablets, Android TV): a signed APK attached to every release (tag v*). On main and when
+  # started by hand it's built as a check and kept as a workflow artifact.
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+      - name: Version from the tag
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="$(grep -oP "VERSION = '\K[0-9.]+" server.js)-edge"; fi
+          IFS=. read -r MA MI PA <<< "${V%%-*}"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "code=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_OUTPUT"
+      - name: Release key
+        env: { KS: '${{ secrets.ANDROID_KEYSTORE_B64 }}' }
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"; echo "RULARR_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else echo "::warning::no ANDROID_KEYSTORE_B64 secret – the APK is signed with a debug key"; fi
+      - name: Build the APK
+        working-directory: android
+        env:
+          RULARR_VERSION: ${{ steps.v.outputs.version }}
+          RULARR_VERSION_CODE: ${{ steps.v.outputs.code }}
+          RULARR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RULARR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RULARR_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon --console=plain
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/rularr-android-${{ steps.v.outputs.version }}.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: rularr-android-apk, path: '${{ runner.temp }}/rularr-android-*.apk' }
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          T="${GITHUB_REF#refs/tags/}"
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --title "Rularr ${T#v}" --notes "See CHANGELOG.md"
+          gh release upload "$T" "$RUNNER_TEMP"/rularr-android-*.apk --clobber
+
   images:
     runs-on: ubuntu-latest
     strategy:

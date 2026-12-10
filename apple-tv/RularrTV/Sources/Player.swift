@@ -29,7 +29,9 @@ final class Playback: ObservableObject {
     /// or chapter names); "Next episode" shows from the end credits on (else the last 45 s) and counts down at the end
     enum SkipKind { case intro, recap }
     struct Segment: Decodable { var start: Double; var end: Double }
-    struct Segments: Decodable { var intro: Segment?; var recap: Segment?; var credits: Segment? }
+    struct Segments: Decodable { var intro: Segment?; var recap: Segment?; var credits: Segment?; var autoSkip: Bool? }
+    /// "Always skip intro" (Settings): each intro/recap is jumped over once by itself – seeking back into it plays it
+    private var autoSkipped: Set<String> = []
     @Published var skip: SkipKind?
     @Published var nextUp: Item?
     @Published var countdown: Int?
@@ -179,7 +181,7 @@ final class Playback: ObservableObject {
 
     /// segments and the next episode for the buttons over the picture
     private func loadExtras(_ it: Item) {
-        segments = nil; nextEp = nil; skip = nil; nextUp = nil; countdown = nil
+        segments = nil; nextEp = nil; skip = nil; nextUp = nil; countdown = nil; autoSkipped = []
         countdownTask?.cancel()
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -200,6 +202,12 @@ final class Playback: ObservableObject {
         guard t.isFinite, countdown == nil else { return }
         func inside(_ s: Segment?) -> Bool { guard let s else { return false }; return t >= s.start && t < s.end - 1 }
         let k: SkipKind? = inside(segments?.intro) ? .intro : inside(segments?.recap) ? .recap : nil
+        if let k, segments?.autoSkip == true, !autoSkipped.contains("\(k)") {
+            autoSkipped.insert("\(k)")
+            skip = k
+            skipSegment()
+            return
+        }
         if k != skip { skip = k }
         var showNext = false
         if nextEp != nil, k == nil {

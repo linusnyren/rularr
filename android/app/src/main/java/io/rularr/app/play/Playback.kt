@@ -68,7 +68,9 @@ class Playback(context: Context, private val app: AppState) {
     // last 45 s), and at the end a short countdown
     enum class SkipKind { INTRO, RECAP }
     @Serializable data class Segment(val start: Double, val end: Double)
-    @Serializable data class Segments(val intro: Segment? = null, val recap: Segment? = null, val credits: Segment? = null)
+    @Serializable data class Segments(val intro: Segment? = null, val recap: Segment? = null, val credits: Segment? = null, val autoSkip: Boolean = false)
+    /** "Always skip intro" (Settings): each intro/recap is jumped over once by itself – seeking back into it plays it */
+    private val autoSkipped = mutableSetOf<SkipKind>()
     var skip by mutableStateOf<SkipKind?>(null); private set
     var nextUp by mutableStateOf<Item?>(null); private set
     var countdown by mutableStateOf<Int?>(null); private set
@@ -174,7 +176,7 @@ class Playback(context: Context, private val app: AppState) {
 
     /** segments and the next episode, for the buttons over the picture */
     private fun loadExtras(it: Item) {
-        segments = null; nextEp = null; skip = null; nextUp = null; countdown = null
+        segments = null; nextEp = null; skip = null; nextUp = null; countdown = null; autoSkipped.clear()
         countdownJob?.cancel()
         scope.launch {
             val q = it.peer?.let { p -> "?peer=" + java.net.URLEncoder.encode(p, "UTF-8") } ?: ""
@@ -195,6 +197,7 @@ class Playback(context: Context, private val app: AppState) {
         val t = player.currentPosition / 1000.0
         fun inside(s: Segment?) = s != null && t >= s.start && t < s.end - 1
         val k = when { inside(segments?.intro) -> SkipKind.INTRO; inside(segments?.recap) -> SkipKind.RECAP; else -> null }
+        if (k != null && segments?.autoSkip == true && autoSkipped.add(k)) { skip = k; skipSegment(); return }
         if (k != skip) skip = k
         var showNext = false
         if (nextEp != null && k == null) {

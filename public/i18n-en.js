@@ -9,6 +9,7 @@ window.I18N_EN = {
     'Kanaler': 'Networks', 'Studior': 'Studios', 'Filmgenrer': 'Film genres', 'Seriegenrer': 'Series genres',
     'Dölj': 'Hide',
     'Hoppa över intro': 'Skip intro', 'Hoppa över sammanfattning': 'Skip recap',
+    'Hoppa alltid över intro': 'Always skip intro', 'Intron hoppas över': 'Intros will be skipped', 'Intron visas': 'Intros will be shown',
     'Välj alla': 'Select all', 'Avmarkera alla': 'Deselect all',
     'Kommande avsnitt': 'Upcoming episodes',
     'Egna adresser': 'Own addresses',

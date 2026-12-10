@@ -8,6 +8,11 @@
   as Intro Skipper fills them) or, where those are missing, chapter names (Intro, Opening, Recap, Credits …)
 - **Next episode** from the end credits on (when known, else the last 45 seconds) and, at the end, an 8-second
   countdown before the next episode starts – now also in the Apple TV, iPhone/iPad and Android apps
+- **Always skip intro** (setting in every app: the web's user menu, Settings on Apple TV, iPhone/iPad and Android):
+  intros and recaps are skipped by themselves. Stored per user on the server (`/api/prefs`), so it follows you to
+  every device
+- **Android APK in every release**: the release workflow builds a signed `rularr-android-<version>.apk` (one APK for
+  phones, tablets and Android TV) and attaches it to the GitHub release
 
 ## 2.3.1 – 2026-12-10 – security
 

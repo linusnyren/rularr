@@ -352,6 +352,23 @@ const SEG_CHAPTER = {
   credits: /^(credits|end credits|closing credits|ending|ed|outro|eftertexter|sluttexter)\b/i,
 };
 const segCache = new Map();   // itemId → { t, v }
+
+// ---------- per-user playback preferences (all apps): /api/prefs ----------
+// Stored by Jellyfin user id, so the choice follows the person to every device. autoSkipIntro: skip intros and
+// recaps by itself instead of showing the button.
+const PREFS_FILE = path.join(CFG.dataDir, 'prefs.json');
+const PREF_DEFAULTS = { autoSkipIntro: false };
+let prefs = {};
+try { prefs = JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')); } catch { /* none yet */ }
+const userPrefs = uid => ({ ...PREF_DEFAULTS, ...(prefs[uid] || {}) });
+function setUserPrefs(uid, patch) {
+  const next = userPrefs(uid);
+  for (const k of Object.keys(PREF_DEFAULTS)) if (typeof patch[k] === typeof PREF_DEFAULTS[k]) next[k] = patch[k];
+  prefs[uid] = next;
+  try { fs.writeFileSync(PREFS_FILE + '.tmp', JSON.stringify(prefs), { mode: 0o600 }); fs.renameSync(PREFS_FILE + '.tmp', PREFS_FILE); }
+  catch (e) { console.error('Could not save preferences:', e.message); }
+  return next;
+}
 async function mediaSegments(s, id) {
   const hit = segCache.get(id);
   if (hit && Date.now() - hit.t < 3600e3) return hit.v;
@@ -815,6 +832,7 @@ function publicUser(s) {
     // which parts are enabled – the page hides what isn't there
     features: { seerr: !!(CFG.seerr && CFG.seerrKey), downloads: !!(CFG.qbit || CFG.deluge), downloadClient: CFG.qbit ? 'qbittorrent' : CFG.deluge ? 'deluge' : null, activity: !!CFG.jellyfinKey, tvCast: true, sharing: fed.enabled() },
     defaultQuality: CFG.defaultQuality,
+    prefs: userPrefs(s.userId),
   };
 }
 async function logout(req, res) {
@@ -1058,8 +1076,13 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/qbit/')) return await qbitApi(req, res, s, p.slice('/api/qbit'.length));
       if ((pm = p.match(/^\/api\/segments\/([0-9a-f]{32})$/i)) && req.method === 'GET') {
         // a friend's library: their server doesn't pass segments on (yet) – the apps then use the last minute
-        if (url.searchParams.get('peer')) return send(res, 200, { intro: null, recap: null, credits: null });
-        return send(res, 200, await mediaSegments(s, pm[1].toLowerCase()));
+        const autoSkip = userPrefs(s.userId).autoSkipIntro;
+        if (url.searchParams.get('peer')) return send(res, 200, { intro: null, recap: null, credits: null, autoSkip });
+        return send(res, 200, { ...(await mediaSegments(s, pm[1].toLowerCase())), autoSkip });
+      }
+      if (p === '/api/prefs') {
+        if (req.method === 'GET') return send(res, 200, userPrefs(s.userId));
+        if (req.method === 'PUT' || req.method === 'POST') return send(res, 200, setUserPrefs(s.userId, await readJson(req)));
       }
       if (p === '/api/upcoming' && req.method === 'GET') return send(res, 200, { episodes: await upcoming(), enabled: !!CFG.sonarr });
       if (p === '/api/activity') return await activityApi(req, res, s);

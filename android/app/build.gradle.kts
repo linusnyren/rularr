@@ -15,16 +15,28 @@ android {
         applicationId = "io.rularr.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "2.3.0"
+        // releases (.github/workflows/release.yml) set these from the tag: v2.4.0 → 2.4.0 / 20400
+        versionCode = (System.getenv("RULARR_VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("RULARR_VERSION") ?: "2.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    // Release key: in CI from the repository secrets (RULARR_KEYSTORE = path to the decoded keystore). Every release
+    // must be signed with the same key, or Android refuses to install it over the previous version. Without one
+    // (local builds) the debug key signs.
+    val releaseKeystore = System.getenv("RULARR_KEYSTORE")
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("RULARR_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("RULARR_KEY_ALIAS")
+            keyPassword = System.getenv("RULARR_KEY_PASSWORD")
+        }
     }
     buildTypes {
         release {
-            isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // until there is an upload key: sign with the debug key so the APK installs
-            signingConfig = signingConfigs.getByName("debug")
+            // no R8: the app is small, and shrinking would need keep rules for every serialized class
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
     compileOptions {

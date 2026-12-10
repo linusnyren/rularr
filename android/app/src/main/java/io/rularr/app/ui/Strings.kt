@@ -40,5 +40,5 @@ private val SV = mapOf(
     "Audio and subtitles" to "Ljud och undertexter", "Audio" to "Ljud", "Subtitles" to "Undertexter", "Off" to "Av",
     "%s (burned in)" to "%s (inbränd)", "Couldn't play" to "Kunde inte spela", "Close" to "Stäng",
     "Skip intro" to "Hoppa över intro", "Skip recap" to "Hoppa över sammanfattning", "Next episode" to "Nästa avsnitt",
-    "Next episode in %d s" to "Nästa avsnitt om %d s",
+    "Next episode in %d s" to "Nästa avsnitt om %d s", "Always skip intro" to "Hoppa alltid över intro",
 )

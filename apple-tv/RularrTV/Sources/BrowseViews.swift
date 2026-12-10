@@ -402,6 +402,10 @@ struct PersonView: View {
 struct SettingsView: View {
     @Environment(\.uiScale) private var uiScale   // redraw when the window size changes (see UI.scale)
     @EnvironmentObject var model: AppModel
+    /// "Always skip intro" – stored for the user on the Rularr server, so it's the same in every app
+    @State private var autoSkip = false
+    @State private var prefsLoaded = false
+    private struct Prefs: Decodable { var autoSkipIntro: Bool? }
     private var appVersion: String {
         let i = Bundle.main.infoDictionary
         return "\(i?["CFBundleShortVersionString"] as? String ?? "") (\(i?["CFBundleVersion"] as? String ?? ""))"
@@ -415,12 +419,23 @@ struct SettingsView: View {
                 Text(model.serverURL?.absoluteString ?? "").foregroundStyle(.secondary)
                 if !model.peers.isEmpty { Text(L("Friends' libraries: %@", model.peers.map(\.name).joined(separator: ", "))).foregroundStyle(.secondary) }
             }
+            Toggle(L("Always skip intro"), isOn: $autoSkip)
+                .accessibilityIdentifier("settings-autoskip")
+                .disabled(!prefsLoaded)
+                .onChange(of: autoSkip) { _, on in
+                    guard prefsLoaded, let api = model.api else { return }
+                    Task { let _: Prefs? = try? await api.send("/api/prefs", method: "PUT", body: ["autoSkipIntro": on]) }
+                }
             Text(L("Settings for the server and the whole stack are in Rularr on your phone or computer.")).foregroundStyle(.secondary)
             Text(L("Rularr for Apple TV %@", appVersion)).font(.caption).foregroundStyle(.tertiary)
             HStack(spacing: UI.s(30)) {
                 Button(L("Sign out")) { Task { await model.signOut() } }
                 Button(L("Other server")) { Task { await model.forgetServer() } }
             }
+        }
+        .task {
+            if let api = model.api, let p: Prefs = try? await api.get("/api/prefs") { autoSkip = p.autoSkipIntro ?? false }
+            prefsLoaded = true
         }
         .padding(UI.s(90))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

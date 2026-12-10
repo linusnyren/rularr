@@ -1,6 +1,8 @@
 package io.rularr.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -296,6 +298,7 @@ fun SettingsScreen() {
         Text(L("Signed in as %s", app.me?.name ?: ""), style = MaterialTheme.typography.titleMedium)
         Text(app.api?.baseUrl ?: "", color = Color.Gray)
         if (app.peers.isNotEmpty()) Text(L("Friends' libraries: %s", app.peers.joinToString(", ") { it.name }), color = Color.Gray)
+        AutoSkipSetting(tv)
         Text(L("Settings for the server and the whole stack are in Rularr on your phone or computer."), color = Color.Gray)
         Text("Rularr for Android ${io.rularr.app.BuildConfig.VERSION_NAME}" + if (tv) " (TV)" else "", color = Color.DarkGray, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -305,3 +308,26 @@ fun SettingsScreen() {
     }
 }
 
+
+@kotlinx.serialization.Serializable private data class Prefs(val autoSkipIntro: Boolean = false)
+
+/** "Always skip intro" – stored for the user on the Rularr server, so it's the same in every app */
+@Composable
+private fun AutoSkipSetting(tv: Boolean) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) { on = runCatching { app.api?.get<Prefs>("/api/prefs")?.autoSkipIntro }.getOrNull() ?: false }
+    val set = { v: Boolean ->
+        on = v
+        scope.launch { runCatching { app.api?.send<Prefs>("/api/prefs", buildJsonObject { put("autoSkipIntro", kotlinx.serialization.json.JsonPrimitive(v)) }, method = "PUT") } }
+        Unit
+    }
+    Row(
+        Modifier.tvFocus(tv).clickable(enabled = on != null) { set(on != true) }.padding(vertical = 6.dp).testTag("settings-autoskip"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.material3.Switch(checked = on == true, onCheckedChange = { set(it) }, enabled = on != null)
+        Text(L("Always skip intro"))
+    }
+}

@@ -249,6 +249,11 @@ $('#tvBtn').addEventListener('click', async () => {
 });
 $('#langSel').value = window.LANG_PREF || 'auto';
 $('#langSel').addEventListener('change', e => setLanguage(e.target.value));
+// "Always skip intro": stored for the user on the server – the same choice in every app
+$('#autoSkipSel').addEventListener('change', async e => {
+  try { state.me.prefs = await api('/api/prefs', { method: 'PUT', body: { autoSkipIntro: e.target.checked } }); toast(e.target.checked ? 'Intron hoppas över' : 'Intron visas'); }
+  catch (err) { e.target.checked = !e.target.checked; toast('Kunde inte spara: ' + err.message, true); }
+});
 $('#langSel').addEventListener('click', e => e.stopPropagation());
 $('#logoutBtn').addEventListener('click', async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); location.reload(); });
 
@@ -272,6 +277,7 @@ async function start() {
   $('#app').hidden = false;
   $('#userBtn').textContent = (state.me.name || '?').slice(0, 1).toUpperCase();
   $('#userName').textContent = state.me.name + (state.me.isAdmin ? ' · admin' : '');
+  $('#autoSkipSel').checked = !!(state.me.prefs && state.me.prefs.autoSkipIntro);
   $('#adminBtn').hidden = !state.me.isAdmin;
   if (P.qualityFromServer && QUALITY[state.me.defaultQuality]) { P.quality = state.me.defaultQuality; $('#pQuality').value = P.quality; }
   // hide parts that aren't configured (e.g. without Seerr or qBittorrent)
@@ -1168,6 +1174,7 @@ async function playItem(itemId, { startTicks, peer = null } = {}) {
     $('#nextUp').hidden = true;
     P.nextEp = null;
     P.seg = null;
+    P.autoSkipped = {};
     $('#skipSeg').hidden = true;
     findNextEpisode(item);
     loadSegments(item);
@@ -1484,6 +1491,12 @@ video.addEventListener('timeupdate', () => {
   // "Skip intro" / "Skip recap" while one is on (Jellyfin's media segments or chapter names – see /api/segments)
   const inSeg = k => sg && sg[k] && t >= sg[k].start && t < sg[k].end - 1;
   const k = inSeg('intro') ? 'intro' : inSeg('recap') ? 'recap' : null;
+  // "Always skip intro" (user menu): jump over it once by itself – seeking back into it plays it
+  if (k && sg.autoSkip && !(P.autoSkipped || {})[k]) {
+    P.autoSkipped = { ...(P.autoSkipped || {}), [k]: true };
+    video.currentTime = sg[k].end;
+    return;
+  }
   const b = $('#skipSeg');
   if (k && b.dataset.kind !== k) { b.dataset.kind = k; b.textContent = k === 'intro' ? 'Hoppa över intro' : 'Hoppa över sammanfattning'; }
   if (k) b.dataset.to = sg[k].end;

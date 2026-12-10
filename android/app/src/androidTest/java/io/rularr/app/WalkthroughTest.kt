@@ -101,6 +101,7 @@ class WalkthroughTest {
                 if (compose.onAllNodesWithTag("tab-$t", true).fetchSemanticsNodes().isEmpty()) continue
                 tag("tab-$t").performClick(); pause(2500)
                 shot("05-$t")
+                if (t == "settings") waitTag("settings-autoskip")
                 if (t == "discover") {
                     // the networks are further down the page: scroll there (a lazy list only builds what's on screen)
                     compose.waitUntil(20_000) { runCatching { tag("discover-list").performScrollToNode(hasTestTag("browse-network-0")) }.isSuccess }
