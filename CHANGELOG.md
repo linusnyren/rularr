@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Skip intro / Skip recap** in every app (web, Apple TV, iPhone/iPad, Android, Android TV): a button over the
+  picture while the intro or recap plays – on the Apple TV Apple's own one-click button, on Android TV it takes the
+  remote's focus. Positions come from the new `/api/segments/<id>`: Jellyfin's media segments (a segment plugin such
+  as Intro Skipper fills them) or, where those are missing, chapter names (Intro, Opening, Recap, Credits …)
+- **Next episode** from the end credits on (when known, else the last 45 seconds) and, at the end, an 8-second
+  countdown before the next episode starts – now also in the Apple TV, iPhone/iPad and Android apps
+
 ## 2.3.1 – 2026-12-10 – security
 
 - **First-start setup locked once set up**: `/api/setup` no longer lets anyone change Jellyfin's address while

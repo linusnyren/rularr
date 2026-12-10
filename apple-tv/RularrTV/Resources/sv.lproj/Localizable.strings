@@ -92,3 +92,9 @@
 "Today %@" = "I dag %@";
 "Tomorrow %@" = "I morgon %@";
 "See all" = "Visa alla";
+
+/* skip intro / next episode */
+"Skip intro" = "Hoppa över intro";
+"Skip recap" = "Hoppa över sammanfattning";
+"Next episode" = "Nästa avsnitt";
+"Next episode in %d s" = "Nästa avsnitt om %d s";

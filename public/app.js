@@ -1167,7 +1167,10 @@ async function playItem(itemId, { startTicks, peer = null } = {}) {
     $('#pSub').textContent = item.Type === 'Episode' ? `S${item.ParentIndexNumber}:E${item.IndexNumber} – ${item.Name}` : (item.ProductionYear || '');
     $('#nextUp').hidden = true;
     P.nextEp = null;
+    P.seg = null;
+    $('#skipSeg').hidden = true;
     findNextEpisode(item);
+    loadSegments(item);
     await loadStream(startTicks / 1e7);
     $('#player').requestFullscreen?.().catch(() => {});
   } catch (e) {
@@ -1477,10 +1480,22 @@ $('#playerClose').addEventListener('click', closeTop);
 video.addEventListener('pause', () => reportPlayback('/Progress'));
 video.addEventListener('play', () => reportPlayback('/Progress'));
 video.addEventListener('timeupdate', () => {
+  const t = video.currentTime, sg = P.seg;
+  // "Skip intro" / "Skip recap" while one is on (Jellyfin's media segments or chapter names – see /api/segments)
+  const inSeg = k => sg && sg[k] && t >= sg[k].start && t < sg[k].end - 1;
+  const k = inSeg('intro') ? 'intro' : inSeg('recap') ? 'recap' : null;
+  const b = $('#skipSeg');
+  if (k && b.dataset.kind !== k) { b.dataset.kind = k; b.textContent = k === 'intro' ? 'Hoppa över intro' : 'Hoppa över sammanfattning'; }
+  if (k) b.dataset.to = sg[k].end;
+  b.hidden = !k;
   if (!P.nextEp || !video.duration) return;
-  const left = video.duration - video.currentTime;
-  $('#nextUp').hidden = !(left < 45 && left > 0);
+  const left = video.duration - t;
+  // "Next episode" from the end credits on (when known), else in the last 45 seconds
+  const credits = sg && sg.credits && t >= sg.credits.start;
+  if (!k) $('#nextUp').hidden = !((credits || left < 45) && left > 0);
+  else $('#nextUp').hidden = true;
 });
+$('#skipSeg').addEventListener('click', () => { const to = Number($('#skipSeg').dataset.to); if (to > 0) { video.currentTime = to; $('#skipSeg').hidden = true; } });
 video.addEventListener('ended', () => {
   if (!P.nextEp) return;
   let n = 8;
@@ -1493,6 +1508,13 @@ video.addEventListener('ended', () => {
 $('#nextUp').addEventListener('click', playNext);
 function playNext() { clearInterval(P.nextTimer); if (P.nextEp) playItem(P.nextEp.Id, { startTicks: 0, peer: P.peer }); }
 
+async function loadSegments(item) {
+  if (item.Type !== 'Episode' && item.Type !== 'Movie') return;
+  try {
+    const sg = await api(`/api/segments/${item.Id}${item._peer ? `?peer=${encodeURIComponent(item._peer)}` : ''}`);
+    if (P.item && P.item.Id === item.Id) P.seg = sg;
+  } catch {}
+}
 async function findNextEpisode(item) {
   if (item.Type !== 'Episode') return;
   P.lastSeriesId = item.SeriesId;

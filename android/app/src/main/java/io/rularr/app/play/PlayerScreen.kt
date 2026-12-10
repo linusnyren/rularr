@@ -16,6 +16,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +65,8 @@ fun PlayerScreen(id: String, peer: String?, fromStart: Boolean, close: () -> Uni
     val playback = remember { Playback(ctx, app) }
     var controls by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
+    var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    val actionFocus = remember { FocusRequester() }
 
     LaunchedEffect(id) { playback.start(Item(Id = id, peer = peer), fromStart) }
     DisposableEffect(Unit) {
@@ -90,6 +97,7 @@ fun PlayerScreen(id: String, peer: String?, fromStart: Boolean, close: () -> Uni
                 setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controls = v == android.view.View.VISIBLE })
                 isFocusable = true
                 requestFocus()
+                playerView = this
             }
         }, Modifier.fillMaxSize().testTag("player"))
 
@@ -97,6 +105,26 @@ fun PlayerScreen(id: String, peer: String?, fromStart: Boolean, close: () -> Uni
             FilledTonalIconButton({ menu = true }, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp).tvFocus(app.isTv).testTag("player-tracks")) {
                 Icon(Icons.Filled.Subtitles, L("Audio and subtitles"))
             }
+        }
+        // Skip intro / Next episode – on the TV the button takes the remote's focus while it's there (OK = press it)
+        val label = when {
+            playback.skip == Playback.SkipKind.INTRO -> L("Skip intro")
+            playback.skip == Playback.SkipKind.RECAP -> L("Skip recap")
+            playback.nextUp != null -> playback.countdown?.let { L("Next episode in %d s", it) } ?: L("Next episode")
+            else -> null
+        }
+        if (label != null) {
+            Button(
+                { if (playback.skip != null) playback.skipSegment() else playback.playNext() },
+                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = if (controls) 110.dp else 32.dp)
+                    .focusRequester(actionFocus).tvFocus(app.isTv).testTag("player-action"),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.92f), contentColor = Color.Black),
+            ) { Text(label, fontWeight = FontWeight.Bold) }
+        }
+        val showing = label != null
+        LaunchedEffect(showing) {
+            if (!app.isTv) return@LaunchedEffect
+            if (showing) runCatching { actionFocus.requestFocus() } else playerView?.requestFocus()
         }
         playback.error?.let { e ->
             Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.8f)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -146,7 +174,9 @@ private fun Choice(title: String, selected: Boolean, pick: () -> Unit) {
 @Composable
 private fun Probe(p: Playback) {
     var text by remember { mutableStateOf("loading") }
-    LaunchedEffect(Unit) {
+    // on the real main thread with real time, not the frame clock: under Compose's test clock an effect's delay can
+    // stand still while something on screen keeps Compose busy (seen with the Skip intro button)
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
         while (true) {
             val pl = p.player
             val state = when { p.error != null -> "failed"; pl.playbackState == androidx.media3.common.Player.STATE_READY -> "ready"; else -> "loading" }
@@ -156,7 +186,7 @@ private fun Probe(p: Playback) {
             text = "$state|t=%.1f|video=${v.width}x${v.height}|audio=${if (audio) "yes" else "no"}|sub=${if (subs) "on" else "off"}|playing=${pl.isPlaying}|err=${p.error ?: ""}".format(pl.currentPosition / 1000.0)
             delay(400)
         }
-    }
+    } }
     Text(text, Modifier.testTag("playback-probe").background(Color.Black.copy(alpha = 0.7f)).padding(4.dp), style = MaterialTheme.typography.labelSmall)
 }
 

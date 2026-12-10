@@ -91,6 +91,9 @@ class WalkthroughTest {
             shot("04-player")
             println("PROBE: $probe")
             assertTrue("playback: $probe", probe.startsWith("ready") && probe.contains("audio=yes") && !probe.contains("video=0x0"))
+            // the mock's intro covers the start: "Skip intro" is shown
+            waitTag("player-action", 15_000)
+            shot("04b-skip-intro")
             device.pressBack(); waitTag("hero-play")
 
             // 5. the tabs; Discover: a network page and back
@@ -104,7 +107,8 @@ class WalkthroughTest {
                     tag("browse-network-0").performClick(); pause(2500)
                     shot("06-network")
                     device.pressBack()
-                    waitTag("browse-network-0")
+                    // the list may come back at the top: scroll to the networks again
+                    compose.waitUntil(20_000) { runCatching { tag("discover-list").performScrollToNode(hasTestTag("browse-network-0")) }.isSuccess }
                 }
             }
         }

@@ -100,6 +100,8 @@ final class AppTests: XCTestCase {
         app.buttons["hero-play"].tap()
         sleep(8)
         shot("05-player")
+        // the mock server's intro covers the start: "Skip intro" is over the picture
+        XCTAssertTrue(app.buttons["player-skip"].waitForExistence(timeout: 10), "no Skip intro button")
         app.tap(); sleep(1)
         shot("05b-player-controls")
         // the player's own ✕ (no second one of ours any more); the controls fade, so bring them back if needed

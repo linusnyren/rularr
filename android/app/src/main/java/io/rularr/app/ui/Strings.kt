@@ -39,4 +39,6 @@ private val SV = mapOf(
     "Settings for the server and the whole stack are in Rularr on your phone or computer." to "Inställningar för servern och hela stacken finns i Rularr på telefonen eller datorn.",
     "Audio and subtitles" to "Ljud och undertexter", "Audio" to "Ljud", "Subtitles" to "Undertexter", "Off" to "Av",
     "%s (burned in)" to "%s (inbränd)", "Couldn't play" to "Kunde inte spela", "Close" to "Stäng",
+    "Skip intro" to "Hoppa över intro", "Skip recap" to "Hoppa över sammanfattning", "Next episode" to "Nästa avsnitt",
+    "Next episode in %d s" to "Nästa avsnitt om %d s",
 )

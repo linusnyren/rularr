@@ -8,6 +8,7 @@ window.I18N_EN = {
     'Logga in med ditt Jellyfin-konto': 'Sign in with your Jellyfin account', 'Användarnamn': 'Username', 'Lösenord': 'Password',
     'Kanaler': 'Networks', 'Studior': 'Studios', 'Filmgenrer': 'Film genres', 'Seriegenrer': 'Series genres',
     'Dölj': 'Hide',
+    'Hoppa över intro': 'Skip intro', 'Hoppa över sammanfattning': 'Skip recap',
     'Välj alla': 'Select all', 'Avmarkera alla': 'Deselect all',
     'Kommande avsnitt': 'Upcoming episodes',
     'Egna adresser': 'Own addresses',

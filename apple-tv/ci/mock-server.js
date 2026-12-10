@@ -239,6 +239,8 @@ http.createServer((req, res) => {
                  seasons: [{ seasonNumber: 1, name: 'Season 1', episodeCount: 6, airDate: day(-400) }, { seasonNumber: 2, name: 'Season 2', episodeCount: 8, airDate: day(-20) },
                            { seasonNumber: 3, name: 'Season 3', episodeCount: 8, airDate: day(160) }] } : {}) });
   }
+  // skip intro: every title has an "intro" over its first minutes, so the UI tests see the button
+  if (/^\/api\/segments\/[\w-]+$/.test(p)) return json(res, 200, { intro: { start: 0, end: 600 }, recap: null, credits: null });
   if (p === '/api/upcoming') {
     const at = (d, h) => new Date(Date.now() + d * 864e5 + h * 3600e3).toISOString();
     return json(res, 200, { enabled: true, episodes: [

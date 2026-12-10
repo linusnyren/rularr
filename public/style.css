@@ -255,6 +255,7 @@ input:focus, select:focus { border-color: var(--accent); }
 .player-opts select { background: rgba(20,22,27,.85); font-size: .85rem; padding: .4em .5em; max-width: 210px; }
 .player-info { position: absolute; left: 66px; top: 62px; font-size: .78rem; color: rgba(255,255,255,.6); transition: opacity .3s; pointer-events: none; }
 .next-up { position: absolute; right: 24px; bottom: 90px; }
+.skip-seg { position: absolute; right: 24px; bottom: 90px; background: rgba(20, 20, 24, .78); color: #fff; border: 1px solid rgba(255, 255, 255, .35); backdrop-filter: blur(8px); }
 .spinner { width: 46px; height: 46px; border: 4px solid rgba(255,255,255,.2); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

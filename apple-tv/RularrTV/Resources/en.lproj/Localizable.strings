@@ -121,3 +121,9 @@
 "Today %@" = "Today %@";
 "Tomorrow %@" = "Tomorrow %@";
 "See all" = "See all";
+
+/* skip intro / next episode */
+"Skip intro" = "Skip intro";
+"Skip recap" = "Skip recap";
+"Next episode" = "Next episode";
+"Next episode in %d s" = "Next episode in %d s";

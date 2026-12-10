@@ -25,6 +25,19 @@ final class Playback: ObservableObject {
     /// iPhone/iPad: our track button shows with the player's own controls (visible at start, a tap toggles them)
     @Published var chromeVisible = true
 
+    /// Skip intro/recap and Next episode – where they are comes from Rularr's /api/segments (Jellyfin's media segments
+    /// or chapter names); "Next episode" shows from the end credits on (else the last 45 s) and counts down at the end
+    enum SkipKind { case intro, recap }
+    struct Segment: Decodable { var start: Double; var end: Double }
+    struct Segments: Decodable { var intro: Segment?; var recap: Segment?; var credits: Segment? }
+    @Published var skip: SkipKind?
+    @Published var nextUp: Item?
+    @Published var countdown: Int?
+    private var segments: Segments?
+    private var nextEp: Item?
+    private var overlayObserver: Any?
+    private var countdownTask: Task<Void, Never>?
+
     /// UI tests only (launch argument -rularr.playbackProbe YES): what the player really does – ready, time, picture
     /// size, audio, and the subtitle cues AVPlayer rendered – shown as text the test reads
     static let probing = UserDefaults.standard.bool(forKey: "rularr.playbackProbe")
@@ -161,6 +174,57 @@ final class Playback: ObservableObject {
         player.play()
         observe(playerItem)
         await report("", ticks: startTicks)
+        loadExtras(it)
+    }
+
+    /// segments and the next episode for the buttons over the picture
+    private func loadExtras(_ it: Item) {
+        segments = nil; nextEp = nil; skip = nil; nextUp = nil; countdown = nil
+        countdownTask?.cancel()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let q = it.peer.map { "?peer=\($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" } ?? ""
+            let sg: Segments? = try? await self.api.get("/api/segments/\(it.Id)\(q)")
+            guard self.item?.Id == it.Id else { return }
+            self.segments = sg
+            if it.isEpisode, let sid = it.SeriesId,
+               let eps = try? await self.api.list("/Shows/\(sid)/Episodes?userId=\(self.me.userId)", peer: it.peer),
+               let i = eps.firstIndex(where: { $0.Id == it.Id }), i + 1 < eps.count, self.item?.Id == it.Id {
+                self.nextEp = eps[i + 1]
+            }
+        }
+    }
+
+    private func updateOverlays() {
+        let t = player.currentTime().seconds
+        guard t.isFinite, countdown == nil else { return }
+        func inside(_ s: Segment?) -> Bool { guard let s else { return false }; return t >= s.start && t < s.end - 1 }
+        let k: SkipKind? = inside(segments?.intro) ? .intro : inside(segments?.recap) ? .recap : nil
+        if k != skip { skip = k }
+        var showNext = false
+        if nextEp != nil, k == nil {
+            let dur = Double(item?.RunTimeTicks ?? 0) / 10_000_000
+            let left = dur - t
+            showNext = dur > 0 && left > 0 && ((segments?.credits.map { t >= $0.start } ?? false) || left < 45)
+        }
+        let want = showNext ? nextEp : nil
+        if want?.Id != nextUp?.Id { nextUp = want }
+    }
+
+    func skipSegment() {
+        let s = skip == .intro ? segments?.intro : skip == .recap ? segments?.recap : nil
+        guard let s else { return }
+        skip = nil
+        player.seek(to: CMTime(seconds: s.end, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func playNext() async {
+        guard let n = nextEp else { return }
+        countdownTask?.cancel(); countdown = nil; nextUp = nil
+        await report("/Stopped")
+        await stopEncoding()
+        item = n
+        do { try await load(n, startTicks: 0) } catch { self.error = error.localizedDescription }
     }
 
     private func metadata(_ it: Item) -> [AVMetadataItem] {
@@ -176,6 +240,11 @@ final class Playback: ObservableObject {
         if let t = timeObserver { player.removeTimeObserver(t) }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.report("/Progress") }
+        }
+        if overlayObserver == nil {
+            overlayObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 10), queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.updateOverlays() }
+            }
         }
         if let e = endObserver { NotificationCenter.default.removeObserver(e) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: playerItem, queue: .main) { [weak self] _ in
@@ -218,20 +287,25 @@ final class Playback: ObservableObject {
         ])
     }
 
-    /// End of an episode → the next one in the series
+    /// End of an episode → the next one in the series after a short countdown (its button plays it at once)
     private func ended() async {
-        guard let it = item else { return }
-        await report("/Stopped")
-        await stopEncoding()
-        if it.isEpisode, let sid = it.SeriesId,
-           let eps = try? await api.list("/Shows/\(sid)/Episodes?userId=\(me.userId)", peer: it.peer),
-           let i = eps.firstIndex(where: { $0.Id == it.Id }), i + 1 < eps.count {
-            item = eps[i + 1]
-            try? await load(eps[i + 1], startTicks: 0)
+        guard item != nil else { return }
+        guard let n = nextEp else { await report("/Stopped"); await stopEncoding(); return }
+        nextUp = n; skip = nil
+        countdownTask?.cancel()
+        countdownTask = Task { @MainActor [weak self] in
+            for s in stride(from: 8, through: 1, by: -1) {
+                self?.countdown = s
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+            }
+            await self?.playNext()
         }
     }
 
     func stop() async {
+        countdownTask?.cancel()
+        if let t = overlayObserver { player.removeTimeObserver(t); overlayObserver = nil }
         if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
         probeTask?.cancel()
         if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
@@ -321,7 +395,9 @@ private struct PlayerHost: View {
     let close: () -> Void
 
     var body: some View {
-        PlayerController(playback: playback, version: playback.tracksVersion, close: close).ignoresSafeArea()
+        PlayerController(playback: playback, version: playback.tracksVersion, skip: playback.skip,
+                         nextLabel: playback.nextUp.map { _ in playback.countdown.map { L("Next episode in %d s", $0) } ?? L("Next episode") },
+                         close: close).ignoresSafeArea()
         if Playback.probing {
             Text(playback.probe).font(.caption2).padding(UI.s(8)).background(.black.opacity(0.7))
                 .accessibilityIdentifier("playback-probe")
@@ -387,10 +463,25 @@ private struct TouchPlayerChrome: View {
             .foregroundStyle(.white)
             // in the player's top row, left of its volume button
             .padding(.trailing, 64).padding(.top, 2)
+            .opacity(playback.chromeVisible ? 1 : 0)
+            .allowsHitTesting(playback.chromeVisible)
             Spacer()
+            // Skip intro / Next episode: always visible while they apply, above the player's own controls
+            HStack {
+                Spacer()
+                if playback.skip != nil {
+                    Button(playback.skip == .intro ? L("Skip intro") : L("Skip recap")) { playback.skipSegment() }
+                        .accessibilityIdentifier("player-skip")
+                } else if playback.nextUp != nil {
+                    Button(playback.countdown.map { L("Next episode in %d s", $0) } ?? L("Next episode")) { Task { await playback.playNext() } }
+                        .accessibilityIdentifier("player-next")
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.white.opacity(0.9))
+            .foregroundStyle(.black)
+            .padding(.trailing, 20).padding(.bottom, 96)
         }
-        .opacity(playback.chromeVisible ? 1 : 0)
-        .allowsHitTesting(playback.chromeVisible)
         .animation(.easeInOut(duration: 0.25), value: playback.chromeVisible)
     }
 }
@@ -399,6 +490,8 @@ private struct TouchPlayerChrome: View {
 struct PlayerController: UIViewControllerRepresentable {
     let playback: Playback
     let version: Int
+    var skip: Playback.SkipKind? = nil
+    var nextLabel: String? = nil
     var close: () -> Void = {}
 
     #if os(iOS)
@@ -438,6 +531,7 @@ struct PlayerController: UIViewControllerRepresentable {
         // "Match content": the TV switches to the film's frame rate and dynamic range (if the user turned it on)
         vc.appliesPreferredDisplayCriteriaAutomatically = true
         vc.transportBarCustomMenuItems = menus()
+        vc.contextualActions = actions()
         #else
         vc.allowsPictureInPicturePlayback = true
         vc.canStartPictureInPictureAutomaticallyFromInline = true
@@ -457,8 +551,23 @@ struct PlayerController: UIViewControllerRepresentable {
         #endif
         #if os(tvOS)
         vc.transportBarCustomMenuItems = menus()
+        vc.contextualActions = actions()
         #endif
     }
+
+    #if os(tvOS)
+    /// The Apple TV's own button over the picture (like "Skip intro" in Apple's apps) – one press of the remote
+    private func actions() -> [UIAction] {
+        let p = playback
+        if let k = skip {
+            return [UIAction(title: k == .intro ? L("Skip intro") : L("Skip recap"), image: UIImage(systemName: "forward.end")) { _ in p.skipSegment() }]
+        }
+        if let n = nextLabel {
+            return [UIAction(title: n, image: UIImage(systemName: "forward.end.alt")) { _ in Task { await p.playNext() } }]
+        }
+        return []
+    }
+    #endif
 
     /// Every audio track and subtitle in the file – also the ones that aren't in the current stream (Jellyfin sends one
     /// audio track at a time) and image subtitles (burned in). Picking one restarts the stream where you are.

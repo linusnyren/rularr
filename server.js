@@ -342,6 +342,45 @@ async function jellyfinProxy(req, res, s, subpath, opts = {}) {
   return pipeUpstream(req, res, url, { method: req.method, headers, body });
 }
 
+// ---------- skip intro / recap / credits ----------
+// Where an episode's intro, recap and end credits are, in seconds – for the "Skip intro" and "Next episode" buttons
+// in every app. From Jellyfin's media segments (filled by a segment plugin, e.g. Intro Skipper) and, where those are
+// missing, from chapter names ("Intro", "Opening", "Credits" …). The user's own token: only what they may see.
+const SEG_CHAPTER = {
+  intro: /^(intro|opening|op|opening credits|title sequence|theme song|öppning|vinjett|signatur)\b/i,
+  recap: /^(recap|previously( on)?|tidigare|sammanfattning)\b/i,
+  credits: /^(credits|end credits|closing credits|ending|ed|outro|eftertexter|sluttexter)\b/i,
+};
+const segCache = new Map();   // itemId → { t, v }
+async function mediaSegments(s, id) {
+  const hit = segCache.get(id);
+  if (hit && Date.now() - hit.t < 3600e3) return hit.v;
+  const get = p => fetch(CFG.jellyfin + p, { headers: { Authorization: jfAuthHeader(s) }, signal: AbortSignal.timeout(8000) })
+    .then(r => (r.ok ? r.json() : null)).catch(() => null);
+  const [seg, item] = await Promise.all([get(`/MediaSegments/${id}`), get(`/Items/${id}?userId=${s.userId}&Fields=Chapters`)]);
+  if (!item) return { intro: null, recap: null, credits: null };
+  const runtime = item.RunTimeTicks ? item.RunTimeTicks / 1e7 : 0;
+  const v = { intro: null, recap: null, credits: null };
+  for (const x of (seg && seg.Items) || []) {
+    const k = { Intro: 'intro', Recap: 'recap', Outro: 'credits' }[x.Type];
+    if (k && !v[k] && x.EndTicks > x.StartTicks) v[k] = { start: x.StartTicks / 1e7, end: x.EndTicks / 1e7 };
+  }
+  const ch = (item.Chapters || []).map(c => ({ name: String(c.Name || '').trim(), start: (c.StartPositionTicks || 0) / 1e7 }));
+  ch.forEach((c, i) => {
+    const end = i + 1 < ch.length ? ch[i + 1].start : runtime;
+    for (const k of Object.keys(SEG_CHAPTER)) {
+      if (v[k] || !SEG_CHAPTER[k].test(c.name) || !(end > c.start)) continue;
+      if (k !== 'credits' && end - c.start > 300) continue;           // longer than 5 minutes is no intro/recap
+      v[k] = { start: c.start, end };
+    }
+  });
+  // end credits sit at the end: a "credits" chapter in the first two thirds is something else
+  if (v.credits && runtime && v.credits.start < runtime * 0.66) v.credits = null;
+  segCache.set(id, { t: Date.now(), v });
+  if (segCache.size > 2000) segCache.delete(segCache.keys().next().value);
+  return v;
+}
+
 // ---------- upcoming episodes (Sonarr's calendar) ----------
 // New episodes of the series in Sonarr over the next weeks – also seasons Sonarr doesn't fetch (unmonitored): you
 // still want to know what's coming. For "Upcoming episodes" on Home (web and Apple TV).
@@ -1017,6 +1056,11 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/fed/')) return await fed.handleUser(req, res, s, p.slice('/api/fed'.length));
       if (p.startsWith('/api/seerr/')) return await seerrApi(req, res, s, p.slice('/api/seerr'.length), url);
       if (p.startsWith('/api/qbit/')) return await qbitApi(req, res, s, p.slice('/api/qbit'.length));
+      if ((pm = p.match(/^\/api\/segments\/([0-9a-f]{32})$/i)) && req.method === 'GET') {
+        // a friend's library: their server doesn't pass segments on (yet) – the apps then use the last minute
+        if (url.searchParams.get('peer')) return send(res, 200, { intro: null, recap: null, credits: null });
+        return send(res, 200, await mediaSegments(s, pm[1].toLowerCase()));
+      }
       if (p === '/api/upcoming' && req.method === 'GET') return send(res, 200, { episodes: await upcoming(), enabled: !!CFG.sonarr });
       if (p === '/api/activity') return await activityApi(req, res, s);
       if (p === '/api/ratings') return await ratings.handle(req, res, url, send);
